@@ -1,31 +1,41 @@
-import { createServer, type Server } from 'node:http';
-
+import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createApp } from '../src/app.js';
 
 describe('Multition API', () => {
-  let server: Server;
+  let app: INestApplication;
 
   beforeAll(async () => {
-    server = createServer(createApp());
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    app = await createApp();
+    await app.listen(0, '127.0.0.1');
   });
 
   afterAll(async () => {
-    await new Promise<void>((resolve, reject) => {
-      server.close((error) => (error ? reject(error) : resolve()));
-    });
+    await app?.close();
   });
 
   it('reports service health', async () => {
-    const response = await request(server).get('/health').expect(200);
+    const response = await request(app.getHttpServer()).get('/health').expect(200);
     expect(response.body).toMatchObject({ status: 'ok', service: 'multition-api' });
   });
 
   it('returns a JSON 404 for unknown routes', async () => {
-    const response = await request(server).get('/not-implemented').expect(404);
+    const response = await request(app.getHttpServer()).get('/not-implemented').expect(404);
     expect(response.body).toEqual({ error: 'NOT_FOUND', message: 'Route not found.' });
+  });
+
+  it('serves OpenAPI for the running service', async () => {
+    const response = await request(app.getHttpServer()).get('/api-docs-json').expect(200);
+    expect(response.body.paths).toMatchObject({
+      '/health': { get: { operationId: 'getHealth' } },
+      '/ready': { get: { operationId: 'getReadiness' } },
+    });
+  });
+
+  it.runIf(Boolean(process.env.DATABASE_URL))('reports database readiness', async () => {
+    const response = await request(app.getHttpServer()).get('/ready').expect(200);
+    expect(response.body).toMatchObject({ status: 'ok', service: 'multition-api' });
   });
 });

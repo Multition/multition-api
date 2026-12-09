@@ -2,6 +2,7 @@ node_modules
 dist
 coverage
 .git
+src/generated/prisma
 .env*
 *.log
 .DS_Store

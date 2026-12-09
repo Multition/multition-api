@@ -1,50 +1,45 @@
-import { randomUUID } from 'node:crypto';
-import type { IncomingMessage } from 'node:http';
+import 'reflect-metadata';
 
-import cors from 'cors';
-import express, { type ErrorRequestHandler } from 'express';
+import {
+  Catch,
+  NotFoundException,
+  ValidationPipe,
+  type ArgumentsHost,
+  type ExceptionFilter,
+} from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import { ExpressAdapter, type NestExpressApplication } from '@nestjs/platform-express';
+import { SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import { pinoHttp } from 'pino-http';
+import { randomUUID } from 'node:crypto';
+import type { Response } from 'express';
 
+import { AppModule } from './app.module.js';
 import { env } from './config/env.js';
 import { logger } from './lib/logger.js';
+import { createOpenApi } from './openapi.js';
 
-export function createApp() {
-  const app = express();
+@Catch(NotFoundException)
+class NotFoundFilter implements ExceptionFilter {
+  catch(exception: NotFoundException, host: ArgumentsHost) {
+    const response = host.switchToHttp().getResponse<Response>().status(404);
+    if (exception.message.startsWith('Cannot ')) {
+      response.json({ error: 'NOT_FOUND', message: 'Route not found.' });
+      return;
+    }
+    response.json(exception.getResponse());
+  }
+}
 
+export async function createApp() {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, new ExpressAdapter());
   app.disable('x-powered-by');
   app.use(helmet());
-  app.use(cors({ origin: env.CORS_ORIGIN.split(',').map((origin) => origin.trim()) }));
-  app.use(express.json({ limit: '1mb' }));
-  app.use(
-    pinoHttp({
-      logger,
-      genReqId: (request: IncomingMessage) =>
-        request.headers['x-request-id']?.toString() ?? randomUUID(),
-    }),
-  );
-
-  app.get('/health', (_request, response) => {
-    response.json({
-      status: 'ok',
-      service: 'multition-api',
-      version: '0.1.0',
-      timestamp: new Date().toISOString(),
-    });
-  });
-
-  app.use((_request, response) => {
-    response.status(404).json({ error: 'NOT_FOUND', message: 'Route not found.' });
-  });
-
-  const errorHandler: ErrorRequestHandler = (error, request, response, _next) => {
-    request.log?.error({ error }, 'Unhandled request error');
-    response.status(500).json({
-      error: 'INTERNAL_SERVER_ERROR',
-      message: env.NODE_ENV === 'production' ? 'Unexpected server error.' : String(error),
-    });
-  };
-  app.use(errorHandler);
-
+  app.enableCors({ origin: env.CORS_ORIGIN.split(',').map((origin) => origin.trim()) });
+  app.use(pinoHttp({ logger, genReqId: () => randomUUID() }));
+  app.useGlobalFilters(new NotFoundFilter());
+  app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+  SwaggerModule.setup('api-docs', app, () => createOpenApi(app));
   return app;
 }

@@ -1,0 +1,32 @@
+services:
+  - type: web
+    name: multition-api
+    runtime: node
+    region: singapore
+    plan: 0.5c-512mb
+    branch: main
+    autoDeployTrigger: checksPass
+    buildCommand: npm ci --include=dev && npm run build
+    preDeployCommand: npm run db:migrate:prod
+    startCommand: npm start
+    healthCheckPath: /ready
+    envVars:
+      - key: NODE_VERSION
+        value: "24.22.1"
+      - key: NODE_ENV
+        value: production
+      - key: CORS_ORIGIN
+        value: https://multition-web.vercel.app
+      - key: DATABASE_URL
+        fromDatabase:
+          name: multition-db
+          property: connectionString
+
+databases:
+  - name: multition-db
+    databaseName: multition
+    region: singapore
+    plan: 0.1c-256mb
+    diskSizeGB: 1
+    postgresMajorVersion: "18"
+    ipAllowList: []
