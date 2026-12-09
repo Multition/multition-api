@@ -7,9 +7,13 @@ const EnvSchema = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   CORS_ORIGIN: z.string().default('http://localhost:5173'),
   DATABASE_URL: z
-    .string()
-    .default('postgresql://multition:multition@localhost:5432/multition'),
-  AI_SERVICE_URL: z.url().default('http://localhost:8000'),
+    .url()
+    .default(() => {
+      if (process.env.NODE_ENV === 'production') {
+        throw new Error('DATABASE_URL is required in production');
+      }
+      return 'postgresql://multition:multition@localhost:5432/multition';
+    }),
 });
 
 export const env = EnvSchema.parse(process.env);

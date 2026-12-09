@@ -1,18 +1,24 @@
-FROM node:24-alpine AS build
+FROM node:24-bookworm-slim AS base
+RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
+
+FROM base AS build
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY tsconfig.json tsconfig.build.json ./
+COPY prisma.config.ts ./
+COPY prisma ./prisma
 COPY src ./src
 RUN npm run build
 
-FROM node:24-alpine AS runtime
+FROM build AS migrate
+CMD ["npm", "run", "db:migrate:prod"]
+
+FROM base AS runtime
 ENV NODE_ENV=production
-WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 COPY --from=build /app/dist ./dist
-COPY migrations ./migrations
 USER node
 EXPOSE 4000
 CMD ["node", "dist/server.js"]
