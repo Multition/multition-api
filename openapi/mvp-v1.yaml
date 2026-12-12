@@ -1,0 +1,1906 @@
+openapi: 3.1.0
+info:
+  title: Multition MVP API
+  version: 1.0.0
+  license:
+    name: Private course project
+    identifier: LicenseRef-Proprietary
+  description: |
+    Contract for the Multition mobile MVP. Business operations use the /v1 prefix.
+    Supabase Auth issues the Google sign-in session. The API verifies its access
+    token and evaluates permissions against current Multition data.
+    All /v1 responses use Cache-Control: no-store. Timestamps use RFC 3339 in UTC.
+    Error responses use Problem Details. See MVP-CONTRACT.md for shared behavior.
+servers:
+  - url: http://localhost:4000
+    description: Local development
+security:
+  - SupabaseBearer: []
+tags:
+  - name: Profiles
+    description: Onboarding and member profiles.
+  - name: CV
+    description: Private PDF storage and application-specific consent.
+  - name: Competitions
+    description: Discovery of competitions curated from official sources.
+  - name: Recruitment
+    description: Open recruitment and captain-managed posts.
+  - name: Teams
+    description: Confirmed Multition memberships and roster management.
+  - name: Applications
+    description: Application submission, tracking, withdrawal and review.
+  - name: Messaging
+    description: Direct chat requests, team chats and text messages.
+  - name: Notifications
+    description: In-app inbox and read state.
+
+paths:
+  /v1/me:
+    get:
+      tags: [Profiles]
+      operationId: getMe
+      summary: Get the signed-in account and onboarding state
+      description: A valid access token is sufficient. A null profile means setup is still required.
+      responses:
+        '200':
+          description: Current account, profile and active CV metadata.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Me' }
+              example:
+                userId: 29c54fce-0e3a-4e95-8d93-a53ede447164
+                profile: null
+                cv: null
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+  /v1/me/profile:
+    put:
+      tags: [Profiles]
+      operationId: saveMyProfile
+      summary: Complete onboarding or replace the editable profile
+      description: The caller supplies the editable fields as a whole. An empty interests array skips interest selection.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProfileInput' }
+            example:
+              displayName: Nguyễn An
+              school: HCMUT
+              bio: Sinh viên yêu thích thiết kế sản phẩm.
+              desiredRole: UI/UX Designer
+              availability:
+                mode: ONLINE
+                minHoursPerWeek: 6
+                maxHoursPerWeek: 8
+              goal: Hoàn thiện một sản phẩm có thể demo.
+              skills: [Figma, User research]
+              interests: []
+              evidence:
+                - kind: PROJECT
+                  label: Student Design Portfolio
+                  description: Nghiên cứu nhu cầu và thiết kế luồng ứng tuyển.
+                  url: https://portfolio.example.org/design
+      responses:
+        '200':
+          description: Profile updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Profile' }
+        '201':
+          description: First profile saved and onboarding completed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Profile' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '422': { $ref: '#/components/responses/InvalidInput' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+  /v1/profiles/{userId}:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    get:
+      tags: [Profiles]
+      operationId: getProfile
+      summary: View the skills and evidence of a known Multition member
+      description: The caller can open the app-facing profile by ID. The response excludes email, auth claims and private CV data.
+      responses:
+        '200':
+          description: Member profile.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Profile' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+  /v1/me/cv:
+    put:
+      tags: [CV]
+      operationId: putMyCv
+      summary: Upload or replace the current PDF CV
+      description: |
+        Owner only. Send one non-empty PDF up to 5,000,000 bytes through NestJS.
+        Replaying a successful upload preserves its CV ID while that file is current.
+        A replay after the file has been removed or replaced returns CV_NOT_CURRENT.
+        A successful replacement assigns a new ID and revokes application shares of the previous CV.
+        A failed upload leaves the previous CV and permissions intact.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: PDF file with a maximum size of 5 MB.
+            encoding:
+              file:
+                contentType: application/pdf
+      responses:
+        '200':
+          description: CV replaced or the already current file confirmed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CvMetadata' }
+        '201':
+          description: First active CV saved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CvMetadata' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '422': { $ref: '#/components/responses/InvalidInput' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+  /v1/me/cv/{cvId}:
+    parameters:
+      - name: cvId
+        in: path
+        required: true
+        description: ID of the CV to remove.
+        schema: { $ref: '#/components/schemas/Id' }
+    delete:
+      tags: [CV]
+      operationId: deleteMyCv
+      summary: Remove the current CV and its application shares
+      description: Owner only. An ID that is no longer current returns 204 and leaves any replacement CV intact.
+      responses:
+        '204':
+          description: There is no active CV with this ID for the caller.
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+  /v1/me/cv/download-link:
+    post:
+      tags: [CV]
+      operationId: createMyCvDownloadLink
+      summary: Issue a temporary download link to the CV owner
+      responses:
+        '200': { $ref: '#/components/responses/DownloadLink' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+  /v1/competitions:
+    get:
+      tags: [Competitions]
+      operationId: listCompetitions
+      summary: Browse featured competitions or search the competition catalog
+      description: |
+        Home sends featured=true. Search omits it and controls its own filters.
+        Keyword matches the title, organizer or category label. Category and mode combine with AND.
+        Order by registration deadline ascending with unknown deadlines last, then ID ascending.
+      parameters:
+        - $ref: '#/components/parameters/Keyword'
+        - $ref: '#/components/parameters/Category'
+        - name: mode
+          in: query
+          description: Event format. An unknown format is excluded when this filter is applied.
+          schema: { $ref: '#/components/schemas/ParticipationMode' }
+        - name: featured
+          in: query
+          description: Set to true to request the curated featured subset. Omit or set to false for all matching entries.
+          schema: { type: boolean, default: false }
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Page of competitions. An empty result has empty items.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CompetitionPage' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/InvalidInput' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+  /v1/competitions/{competitionId}:
+    parameters:
+      - $ref: '#/components/parameters/CompetitionId'
+    get:
+      tags: [Competitions]
+      operationId: getCompetition
+      summary: Inspect a competition and its official source
+      description: |
+        The official link opens outside the in-app application flow. List open
+        recruitment for this competition with GET /v1/recruitment-posts?competitionId=...
+      responses:
+        '200':
+          description: Competition details and any known team size limits.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Competition' }
+              example:
+                id: a3567507-5d77-4dcb-8aa9-d41ed8f72b90
+                title: Campus Design Challenge
+                category: DESIGN
+                coverImageUrl: null
+                organizerName: Campus Design Club
+                locationLabel: Toàn quốc
+                mode: ONLINE
+                registrationDeadlineAt: '2026-12-24T16:59:00Z'
+                featured: true
+                description: Thử thách thiết kế sản phẩm dành cho học sinh và sinh viên.
+                officialUrl: https://events.example.org/campus-design-challenge
+                minTeamSize: 2
+                maxTeamSize: 4
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+  /v1/recruitment-posts:
+    get:
+      tags: [Recruitment]
+      operationId: listRecruitmentPosts
+      summary: Browse and filter open recruitment posts
+      description: |
+        Used by the Current Recruitment tab on Home and the Teams tab in Search.
+        Only posts effectively OPEN with seats remaining are included.
+        Keyword matches the team name, role, skills or competition title.
+        Order by publication time descending, then ID descending.
+      parameters:
+        - $ref: '#/components/parameters/Keyword'
+        - $ref: '#/components/parameters/Category'
+        - $ref: '#/components/parameters/CompetitionFilter'
+        - name: mode
+          in: query
+          description: How the recruiting team works together.
+          schema: { $ref: '#/components/schemas/ParticipationMode' }
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Page of open recruitment posts.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RecruitmentPostPage' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/InvalidInput' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+    post:
+      tags: [Recruitment]
+      operationId: publishRecruitmentPost
+      summary: Publish a one-role recruitment post for a new or existing team
+      description: |
+        For newTeam, create the team, the caller's confirmed captain membership,
+        the team conversation and the first post atomically. Close the caller's
+        other pending applications for this competition as ALREADY_IN_TEAM.
+        For teamId, require the current captain. Check seat allowance atomically
+        for both forms. Return ALREADY_IN_TEAM or TEAM_CAPACITY_EXCEEDED on conflict.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PublishRecruitmentPostInput' }
+            examples:
+              firstPost:
+                summary: Form a new team with the captain as its first member
+                value:
+                  newTeam:
+                    competitionId: a3567507-5d77-4dcb-8aa9-d41ed8f72b90
+                    name: Nova
+                    targetTeamSize: 4
+                  post:
+                    role: UI/UX Designer
+                    slotsTotal: 1
+                    description: Thiết kế prototype và cùng đội chuẩn bị phần demo.
+                    requiredSkills: [Figma, User research]
+                    commitment:
+                      mode: ONLINE
+                      minHoursPerWeek: 6
+                      maxHoursPerWeek: 8
+                    goal: Hoàn thiện demo trong ngày thi.
+                    closesAt: '2026-12-21T16:59:00Z'
+              existingTeam:
+                summary: Recruit one role for a team the caller manages
+                value:
+                  teamId: feaad2f5-4710-44db-b07d-ccb4a84adeac
+                  post:
+                    role: Frontend Developer
+                    slotsTotal: 1
+                    description: Xây giao diện demo và kết nối API.
+                    requiredSkills: [React, TypeScript]
+                    commitment:
+                      mode: HYBRID
+                      minHoursPerWeek: 6
+                      maxHoursPerWeek: 10
+                    closesAt: '2026-12-22T16:59:00Z'
+      responses:
+        '200':
+          description: Successful earlier publication replayed with the current resource.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ManagedRecruitmentPost' }
+        '201':
+          description: Post published and team established if requested.
+          headers:
+            Location:
+              description: URI of the new recruitment post.
+              schema: { type: string, format: uri-reference }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ManagedRecruitmentPost' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/InvalidInput' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+  /v1/recruitment-posts/{postId}:
+    parameters:
+      - $ref: '#/components/parameters/PostId'
+    get:
+      tags: [Recruitment]
+      operationId: getRecruitmentPost
+      summary: View a recruitment post and the caller's application eligibility
+      description: A known post remains readable after closure. Eligibility is evaluated again on submission.
+      responses:
+        '200':
+          description: Post and viewer-specific application information.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RecruitmentPostDetail' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+    patch:
+      tags: [Recruitment]
+      operationId: editRecruitmentPost
+      summary: Update an open recruitment post
+      description: |
+        Current captain only. After any application exists, reject a change to
+        role or slotsTotal with POST_FIELDS_LOCKED, even if that application is
+        terminal. Recalculate allowance for seat changes inside the write.
+        A non-open post returns POST_NOT_OPEN. A new deadline must be in the future.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateRecruitmentPostInput' }
+            example:
+              description: Thiết kế prototype và trình bày trải nghiệm người dùng.
+      responses:
+        '200':
+          description: Current post after the update.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ManagedRecruitmentPost' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/InvalidInput' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+  /v1/recruitment-posts/{postId}/close:
+    parameters:
+      - $ref: '#/components/parameters/PostId'
+    post:
+      tags: [Recruitment]
+      operationId: closeRecruitmentPost
+      summary: Close a post and release its unfilled seats
+      description: |
+        Current captain only. Close the open post and affected pending applications
+        in the same operation. An already manually closed post returns its current
+        state with 200. A filled or expired post returns POST_NOT_OPEN.
+      responses:
+        '200':
+          description: Closed recruitment post.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ManagedRecruitmentPost' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+  /v1/me/teams:
+    get:
+      tags: [Teams]
+      operationId: listMyTeams
+      summary: List the caller's current teams
+      description: Order by membership join time descending, then membership ID descending.
+      parameters:
+        - $ref: '#/components/parameters/CompetitionFilter'
+        - name: role
+          in: query
+          description: Use CAPTAIN when selecting a team for a new recruitment post.
+          schema: { $ref: '#/components/schemas/TeamRole' }
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Page of current team memberships.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MyTeamPage' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/InvalidInput' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+  /v1/teams/{teamId}:
+    parameters:
+      - $ref: '#/components/parameters/TeamId'
+    get:
+      tags: [Teams]
+      operationId: getTeam
+      summary: View the confirmed roster and locate the team conversation
+      description: Current team members only. Membership from a past application is checked against the current roster.
+      responses:
+        '200':
+          description: Roster, capacity and conversation accessible to the caller.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TeamDetail' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+  /v1/teams/{teamId}/recruitment-posts:
+    parameters:
+      - $ref: '#/components/parameters/TeamId'
+    get:
+      tags: [Recruitment, Teams]
+      operationId: listManagedRecruitmentPosts
+      summary: List a team's current and historical recruitment posts
+      description: Current captain only. Order by publication time descending, then ID descending.
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/PostStatus' }
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Posts with application counts and edit-state information.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ManagedRecruitmentPostPage' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/InvalidInput' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+  /v1/teams/{teamId}/members/{membershipId}:
+    parameters:
+      - $ref: '#/components/parameters/TeamId'
+      - name: membershipId
+        in: path
+        required: true
+        description: A specific membership from the team roster.
+        schema: { $ref: '#/components/schemas/Id' }
+    delete:
+      tags: [Teams]
+      operationId: removeTeamMembership
+      summary: Leave a team or remove a regular member
+      description: |
+        A regular member may remove their own membership and the current captain
+        may remove other members. Attempting to remove the captain's own membership
+        returns CAPTAIN_CANNOT_LEAVE. Revoke team chat access immediately. Retain
+        the historical application decision and messages. A permitted replay
+        of the same membership ID returns 204 and cannot remove a later membership.
+      responses:
+        '204':
+          description: This membership is inactive.
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+  /v1/recruitment-posts/{postId}/applications:
+    parameters:
+      - $ref: '#/components/parameters/PostId'
+    get:
+      tags: [Applications]
+      operationId: listPostApplications
+      summary: Review applications received on a recruitment post
+      description: Current captain only. Order by submission time descending, then ID descending.
+      parameters:
+        - $ref: '#/components/parameters/ApplicationStatus'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Page of applications visible to the captain.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApplicationPage' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/InvalidInput' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+    post:
+      tags: [Applications]
+      operationId: submitApplication
+      summary: Apply to the post with optional text and explicit CV consent
+      description: |
+        Require an open post with at least one remaining seat and no current team
+        membership for this competition. One application per caller per post
+        across all statuses. A duplicate with a new key returns APPLICATION_EXISTS
+        and the existing application reference. CV consent names the caller's current CV.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SubmitApplicationInput' }
+            examples:
+              withCv:
+                value:
+                  message: Mình có thể phụ trách prototype và rảnh 8 giờ mỗi tuần.
+                  cvId: 32d08817-a32e-46ac-9ac6-90a8cc2472e4
+              withoutCv:
+                value: {}
+      responses:
+        '200':
+          description: Successful earlier submission replayed with the current application.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Application' }
+        '201':
+          description: Application submitted.
+          headers:
+            Location:
+              description: URI of the newly submitted application.
+              schema: { type: string, format: uri-reference }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Application' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/InvalidInput' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+  /v1/me/applications:
+    get:
+      tags: [Applications]
+      operationId: listMyApplications
+      summary: Track current and historical applications submitted by the caller
+      description: Order by submission time descending, then ID descending.
+      parameters:
+        - $ref: '#/components/parameters/ApplicationStatus'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Page of the caller's own applications.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApplicationPage' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/InvalidInput' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+  /v1/applications/{applicationId}:
+    parameters:
+      - $ref: '#/components/parameters/ApplicationId'
+    get:
+      tags: [Applications]
+      operationId: getApplication
+      summary: Read the application and its current decision state
+      description: Visible only to the applicant and the current captain of the recruiting team.
+      responses:
+        '200':
+          description: Application, including the viewer's current CV access.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Application' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+  /v1/applications/{applicationId}/withdraw:
+    parameters:
+      - $ref: '#/components/parameters/ApplicationId'
+    post:
+      tags: [Applications]
+      operationId: withdrawApplication
+      summary: Withdraw a pending application
+      description: Applicant only. A repeat returns the withdrawn application. Another terminal status returns APPLICATION_NOT_PENDING.
+      responses:
+        '200':
+          description: Withdrawn application.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Application' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+  /v1/applications/{applicationId}/decision:
+    parameters:
+      - $ref: '#/components/parameters/ApplicationId'
+    post:
+      tags: [Applications]
+      operationId: decideApplication
+      summary: Accept or reject an application as the current captain
+      description: |
+        Review only a pending application on an open post. Acceptance consumes
+        one seat and immediately confirms team membership in the same atomic
+        operation. Close pending applications affected by the seat or by the
+        one-team-per-competition rule. An identical decision can be replayed
+        without repeating membership or notification effects. A conflicting
+        terminal state returns APPLICATION_NOT_PENDING.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ApplicationDecisionInput' }
+            example: { decision: ACCEPT }
+      responses:
+        '200':
+          description: Application with the recorded decision.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Application' }
+              example:
+                id: 468606ce-4790-48fc-841a-d969b3dc8582
+                post:
+                  id: 6c5574d3-34d7-484a-8688-9f4d85b21d1d
+                  role: UI/UX Designer
+                  team:
+                    id: feaad2f5-4710-44db-b07d-ccb4a84adeac
+                    name: Nova
+                  competition:
+                    id: a3567507-5d77-4dcb-8aa9-d41ed8f72b90
+                    title: Campus Design Challenge
+                    category: DESIGN
+                    coverImageUrl: null
+                applicant:
+                  id: 29c54fce-0e3a-4e95-8d93-a53ede447164
+                  displayName: Nguyễn An
+                  avatarUrl: null
+                status: ACCEPTED
+                closedReason: null
+                message: Mình có thể phụ trách prototype.
+                cvShared: true
+                canDownloadCv: false
+                createdAt: '2026-12-14T02:00:00Z'
+                resolvedAt: '2026-12-14T02:15:00Z'
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/InvalidInput' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+  /v1/applications/{applicationId}/cv-sharing:
+    parameters:
+      - $ref: '#/components/parameters/ApplicationId'
+    put:
+      tags: [CV, Applications]
+      operationId: setApplicationCvSharing
+      summary: Set or revoke CV consent for a pending application
+      description: |
+        Applicant only. A non-null ID must refer to the caller's active CV.
+        Null revokes consent for this application. Other applications retain their consent.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CvSharingInput' }
+            example: { cvId: null }
+      responses:
+        '200':
+          description: Application with the current sharing state.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Application' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/InvalidInput' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+  /v1/applications/{applicationId}/cv-download-link:
+    parameters:
+      - $ref: '#/components/parameters/ApplicationId'
+    post:
+      tags: [CV, Applications]
+      operationId: createApplicationCvDownloadLink
+      summary: Get a short-lived link for the CV shared with this application
+      description: |
+        The applicant can access their currently shared file. The current captain
+        can access it only while the application is pending and consent is active.
+        A missing CV or missing access returns 404. Verify access on each issuance.
+      responses:
+        '200': { $ref: '#/components/responses/DownloadLink' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+  /v1/chat-requests:
+    get:
+      tags: [Messaging]
+      operationId: listChatRequests
+      summary: List the caller's incoming or outgoing chat requests
+      description: Order by creation time descending, then ID descending.
+      parameters:
+        - name: direction
+          in: query
+          schema: { type: string, enum: [RECEIVED, SENT], default: RECEIVED }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/ChatRequestStatus' }
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Page of requests and their opening messages.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChatRequestPage' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/InvalidInput' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+    post:
+      tags: [Messaging]
+      operationId: sendChatRequest
+      summary: Send the first message as a direct chat request
+      description: |
+        Require a different recipient with a completed profile. At most one live
+        request or accepted direct conversation exists for a pair of members.
+        A pending request or existing conversation returns its accessible reference
+        with CHAT_REQUEST_PENDING or DIRECT_CONVERSATION_EXISTS. A block or ignore
+        cooldown returns CHAT_UNAVAILABLE.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SendChatRequestInput' }
+            example:
+              recipientId: 29c54fce-0e3a-4e95-8d93-a53ede447164
+              recruitmentPostId: 6c5574d3-34d7-484a-8688-9f4d85b21d1d
+              text: Chào bạn, mình muốn hỏi thêm về vai trò thiết kế của đội.
+      responses:
+        '200':
+          description: Successful earlier request replayed with its current state.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChatRequest' }
+        '201':
+          description: Chat request sent.
+          headers:
+            Location:
+              description: URI of the new chat request.
+              schema: { type: string, format: uri-reference }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChatRequest' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/InvalidInput' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+  /v1/chat-requests/{requestId}:
+    parameters:
+      - $ref: '#/components/parameters/ChatRequestId'
+    get:
+      tags: [Messaging]
+      operationId: getChatRequest
+      summary: View a direct chat request and its current state
+      description: Sender and recipient only.
+      responses:
+        '200':
+          description: Chat request.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChatRequest' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+  /v1/chat-requests/{requestId}/decision:
+    parameters:
+      - $ref: '#/components/parameters/ChatRequestId'
+    post:
+      tags: [Messaging]
+      operationId: decideChatRequest
+      summary: Accept, ignore or block a chat request
+      description: |
+        Recipient only. ACCEPT creates one direct conversation and carries the
+        opening text into its history once, with the acceptance time as the
+        message timestamp. IGNORE closes the request with a
+        24-hour cooldown for the sender. BLOCK closes the request and prevents
+        new direct requests between this pair. Team membership and team chat
+        permissions are unaffected. A matching replay returns 200. A different
+        decision on the same finalized request returns CHAT_REQUEST_NOT_PENDING.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChatRequestDecisionInput' }
+            example: { decision: ACCEPT }
+      responses:
+        '200':
+          description: Resolved request. Accepted requests include the direct conversation ID.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChatRequest' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/InvalidInput' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+  /v1/conversations:
+    get:
+      tags: [Messaging]
+      operationId: listConversations
+      summary: List accessible direct and team conversations
+      description: Order by last activity time descending, then ID descending. Recheck current roster membership on each request.
+      parameters:
+        - name: kind
+          in: query
+          schema: { $ref: '#/components/schemas/ConversationKind' }
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Page of conversations the caller may access.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConversationPage' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/InvalidInput' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+  /v1/conversations/{conversationId}:
+    parameters:
+      - $ref: '#/components/parameters/ConversationId'
+    get:
+      tags: [Messaging]
+      operationId: getConversation
+      summary: Open an accessible conversation
+      description: Participants of an accepted direct chat or current members of the corresponding team only.
+      responses:
+        '200':
+          description: Conversation header and its latest message, if any.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Conversation' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+  /v1/conversations/{conversationId}/messages:
+    parameters:
+      - $ref: '#/components/parameters/ConversationId'
+    get:
+      tags: [Messaging]
+      operationId: listMessages
+      summary: Load the latest messages or page through older history
+      description: |
+        Require current conversation access. Order by creation time descending,
+        then ID descending. With no cursor the response starts at the newest message.
+        Poll the first page while the screen is open and reconcile by message ID.
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Page of text messages.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MessagePage' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/InvalidInput' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+    post:
+      tags: [Messaging]
+      operationId: sendMessage
+      summary: Send a text message to an accessible conversation
+      description: Verify direct chat access or current team membership at the write. Retrying with the same key preserves one message.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SendMessageInput' }
+            example: { text: 'Tối nay mình gửi bản prototype để cả đội xem nhé.' }
+      responses:
+        '200':
+          description: Successful earlier message replayed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Message' }
+        '201':
+          description: Message saved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Message' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/InvalidInput' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+  /v1/notifications:
+    get:
+      tags: [Notifications]
+      operationId: listNotifications
+      summary: List the caller's in-app notifications and unread count
+      description: Order by creation time descending, then ID descending.
+      parameters:
+        - name: unreadOnly
+          in: query
+          schema: { type: boolean, default: false }
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Notifications and the total unread count for the caller.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotificationPage' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/InvalidInput' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+  /v1/notifications/{notificationId}:
+    parameters:
+      - name: notificationId
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/Id' }
+    patch:
+      tags: [Notifications]
+      operationId: markNotificationRead
+      summary: Mark an inbox notification as read
+      description: Recipient only. Repeating the request preserves the first readAt timestamp.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MarkNotificationReadInput' }
+            example: { read: true }
+      responses:
+        '200':
+          description: Read notification.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Notification' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/InvalidInput' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+components:
+  securitySchemes:
+    SupabaseBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access token issued by the configured Supabase Auth project after Google sign-in.
+
+  parameters:
+    UserId:
+      name: userId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+    CompetitionId:
+      name: competitionId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+    CompetitionFilter:
+      name: competitionId
+      in: query
+      description: Return entries for this competition.
+      schema: { $ref: '#/components/schemas/Id' }
+    PostId:
+      name: postId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+    TeamId:
+      name: teamId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+    ApplicationId:
+      name: applicationId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+    ChatRequestId:
+      name: requestId
+      in: path
+      required: true
+      description: Chat request ID.
+      schema: { $ref: '#/components/schemas/Id' }
+    ConversationId:
+      name: conversationId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+    Cursor:
+      name: cursor
+      in: query
+      description: Opaque nextCursor from a previous page of the same query. Omit for the first page.
+      schema: { type: string, minLength: 1, maxLength: 2048 }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+    Keyword:
+      name: q
+      in: query
+      description: Case- and accent-insensitive search term after trimming. Omit the filter when empty.
+      schema: { type: string, maxLength: 100 }
+    Category:
+      name: category
+      in: query
+      description: Match one competition category.
+      schema: { $ref: '#/components/schemas/Category' }
+    ApplicationStatus:
+      name: status
+      in: query
+      schema: { $ref: '#/components/schemas/ApplicationStatus' }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: |
+        UUID assigned once per user intent and reused with the same request on retry.
+        A matching committed operation can be replayed for 24 hours. A changed payload
+        yields IDEMPOTENCY_KEY_REUSED. An in-flight duplicate may return REQUEST_IN_PROGRESS.
+      schema: { $ref: '#/components/schemas/Id' }
+
+  responses:
+    InvalidRequest:
+      description: Malformed request, invalid path ID, invalid cursor or missing required header.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unauthenticated:
+      description: Missing, invalid or expired Supabase access token.
+      headers:
+        WWW-Authenticate:
+          schema: { type: string }
+          example: Bearer
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Forbidden:
+      description: Complete profile setup or obtain the required operational role on an accessible resource.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotFound:
+      description: The resource does not exist or the caller is not allowed to know it exists.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Conflict:
+      description: The current state conflicts with the operation, or the retry key conflicts with an earlier request.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    InvalidInput:
+      description: Parsed request fails field or input validation.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    PayloadTooLarge:
+      description: PDF exceeds the 5,000,000-byte limit.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    UnsupportedMediaType:
+      description: Unsupported request or CV media type.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    UnexpectedError:
+      description: Other errors such as a temporary dependency failure, rate limit or server failure.
+      headers:
+        Retry-After:
+          description: Optional delay in seconds when a limit or temporary outage has a known retry window.
+          schema: { type: integer, minimum: 1 }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    DownloadLink:
+      description: A private R2 link valid for up to 120 seconds.
+      headers:
+        Cache-Control:
+          schema: { type: string, const: no-store }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/CvDownloadLink' }
+
+  schemas:
+    Id:
+      type: string
+      format: uuid
+    Timestamp:
+      type: string
+      format: date-time
+      pattern: 'Z$'
+    PageInfo:
+      type: object
+      required: [nextCursor]
+      properties:
+        nextCursor:
+          type: [string, 'null']
+          description: Cursor for the next page, or null after the last page.
+    ProblemCode:
+      type: string
+      enum:
+        - INVALID_REQUEST
+        - INVALID_CURSOR
+        - UNAUTHENTICATED
+        - PROFILE_REQUIRED
+        - FORBIDDEN
+        - NOT_FOUND
+        - VALIDATION_FAILED
+        - PAYLOAD_TOO_LARGE
+        - UNSUPPORTED_MEDIA_TYPE
+        - TEAM_CAPACITY_EXCEEDED
+        - ALREADY_IN_TEAM
+        - POST_FIELDS_LOCKED
+        - POST_NOT_OPEN
+        - APPLICATION_EXISTS
+        - APPLICATION_NOT_PENDING
+        - CV_NOT_CURRENT
+        - CAPTAIN_CANNOT_LEAVE
+        - CHAT_REQUEST_PENDING
+        - CHAT_REQUEST_NOT_PENDING
+        - DIRECT_CONVERSATION_EXISTS
+        - CHAT_UNAVAILABLE
+        - IDEMPOTENCY_KEY_REUSED
+        - REQUEST_IN_PROGRESS
+        - RATE_LIMITED
+        - SERVICE_UNAVAILABLE
+        - INTERNAL_ERROR
+    Problem:
+      type: object
+      required: [type, title, status, code, detail, requestId]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer, minimum: 400, maximum: 599 }
+        code: { $ref: '#/components/schemas/ProblemCode' }
+        detail: { type: string }
+        requestId:
+          type: string
+          description: Reference for correlating this failure with backend logs.
+        errors:
+          type: array
+          description: Optional field-level validation issues.
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field: { type: string, example: post.closesAt }
+              message: { type: string }
+        resource:
+          $ref: '#/components/schemas/ResourceReference'
+          description: Present when a related resource is accessible to the caller and is useful to resolve the conflict.
+    ResourceReference:
+      type: object
+      required: [kind, id]
+      properties:
+        kind:
+          type: string
+          enum: [TEAM, APPLICATION, CHAT_REQUEST, CONVERSATION]
+        id: { $ref: '#/components/schemas/Id' }
+
+    Category:
+      type: string
+      enum: [TECHNOLOGY, BUSINESS, DESIGN, MARKETING, FINANCE, ENVIRONMENT, OTHER]
+    ParticipationMode:
+      type: string
+      enum: [ONLINE, IN_PERSON, HYBRID]
+    RoleName:
+      type: string
+      minLength: 1
+      maxLength: 80
+    SkillList:
+      type: array
+      maxItems: 12
+      uniqueItems: true
+      items: { type: string, minLength: 1, maxLength: 48 }
+    WeeklyCommitment:
+      type: object
+      additionalProperties: false
+      description: The minimum must be less than or equal to the maximum.
+      required: [mode, minHoursPerWeek, maxHoursPerWeek]
+      properties:
+        mode: { $ref: '#/components/schemas/ParticipationMode' }
+        minHoursPerWeek: { type: integer, minimum: 0, maximum: 168 }
+        maxHoursPerWeek: { type: integer, minimum: 0, maximum: 168 }
+    UserSummary:
+      type: object
+      required: [id, displayName, avatarUrl]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        displayName: { type: string }
+        avatarUrl: { type: [string, 'null'], format: uri }
+    ProfileEvidence:
+      type: object
+      additionalProperties: false
+      required: [kind, label, url]
+      properties:
+        kind: { type: string, enum: [GITHUB, PORTFOLIO, PROJECT, ACHIEVEMENT] }
+        label: { type: string, minLength: 1, maxLength: 100 }
+        description: { type: [string, 'null'], maxLength: 500 }
+        url: { type: string, format: uri, pattern: '^https://' }
+    ProfileInput:
+      type: object
+      additionalProperties: false
+      description: Display name is the minimum for onboarding. Send null or empty lists for optional profile content.
+      required: [displayName, school, bio, desiredRole, availability, goal, skills, interests, evidence]
+      properties:
+        displayName: { type: string, minLength: 1, maxLength: 80 }
+        school: { type: [string, 'null'], maxLength: 120 }
+        bio: { type: [string, 'null'], maxLength: 500 }
+        desiredRole:
+          anyOf:
+            - $ref: '#/components/schemas/RoleName'
+            - { type: 'null' }
+        availability:
+          anyOf:
+            - $ref: '#/components/schemas/WeeklyCommitment'
+            - { type: 'null' }
+        goal: { type: [string, 'null'], maxLength: 300 }
+        skills: { $ref: '#/components/schemas/SkillList' }
+        interests:
+          type: array
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/Category' }
+        evidence:
+          type: array
+          maxItems: 8
+          items: { $ref: '#/components/schemas/ProfileEvidence' }
+    Profile:
+      type: object
+      required: [userId, avatarUrl, data, updatedAt]
+      properties:
+        userId: { $ref: '#/components/schemas/Id' }
+        avatarUrl: { type: [string, 'null'], format: uri }
+        data: { $ref: '#/components/schemas/ProfileInput' }
+        updatedAt: { $ref: '#/components/schemas/Timestamp' }
+    Me:
+      type: object
+      required: [userId, profile, cv]
+      properties:
+        userId:
+          $ref: '#/components/schemas/Id'
+          description: Stable Multition user ID, equal to the verified Supabase subject for this project.
+        profile:
+          anyOf:
+            - $ref: '#/components/schemas/Profile'
+            - { type: 'null' }
+        cv:
+          anyOf:
+            - $ref: '#/components/schemas/CvMetadata'
+            - { type: 'null' }
+    CvMetadata:
+      type: object
+      required: [id, fileName, sizeBytes, uploadedAt]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        fileName: { type: string }
+        sizeBytes: { type: integer, minimum: 1, maximum: 5000000 }
+        uploadedAt: { $ref: '#/components/schemas/Timestamp' }
+    CvDownloadLink:
+      type: object
+      required: [url, expiresAt]
+      properties:
+        url:
+          type: string
+          format: uri
+          pattern: '^https://'
+          description: Presigned GET URL. Treat it as sensitive until it expires.
+        expiresAt: { $ref: '#/components/schemas/Timestamp' }
+
+    CompetitionReference:
+      type: object
+      required: [id, title, category, coverImageUrl]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        title: { type: string }
+        category: { $ref: '#/components/schemas/Category' }
+        coverImageUrl: { type: [string, 'null'], format: uri }
+    CompetitionSummary:
+      allOf:
+        - $ref: '#/components/schemas/CompetitionReference'
+        - type: object
+          required: [organizerName, locationLabel, mode, registrationDeadlineAt, featured]
+          properties:
+            organizerName: { type: string }
+            locationLabel: { type: [string, 'null'], example: Toàn quốc }
+            mode:
+              anyOf:
+                - $ref: '#/components/schemas/ParticipationMode'
+                - { type: 'null' }
+            registrationDeadlineAt:
+              anyOf:
+                - $ref: '#/components/schemas/Timestamp'
+                - { type: 'null' }
+            featured: { type: boolean }
+    Competition:
+      allOf:
+        - $ref: '#/components/schemas/CompetitionSummary'
+        - type: object
+          required: [description, officialUrl, minTeamSize, maxTeamSize]
+          properties:
+            description: { type: string }
+            officialUrl: { type: string, format: uri, pattern: '^https://' }
+            minTeamSize: { type: [integer, 'null'], minimum: 1 }
+            maxTeamSize: { type: [integer, 'null'], minimum: 1 }
+    CompetitionPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/CompetitionSummary' }
+
+    TeamRole:
+      type: string
+      enum: [CAPTAIN, MEMBER]
+    TeamReference:
+      type: object
+      required: [id, name]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        name: { type: string }
+    TeamSummary:
+      allOf:
+        - $ref: '#/components/schemas/TeamReference'
+        - type: object
+          required: [competition, confirmedMemberCount, targetTeamSize]
+          properties:
+            competition: { $ref: '#/components/schemas/CompetitionReference' }
+            confirmedMemberCount:
+              type: integer
+              minimum: 1
+              description: Current confirmed Multition members, including the captain.
+            targetTeamSize: { type: integer, minimum: 2 }
+    TeamMembership:
+      type: object
+      required: [id, user, role, recruitedRole, joinedAt]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        user: { $ref: '#/components/schemas/UserSummary' }
+        role: { $ref: '#/components/schemas/TeamRole' }
+        recruitedRole:
+          anyOf:
+            - $ref: '#/components/schemas/RoleName'
+            - { type: 'null' }
+        joinedAt: { $ref: '#/components/schemas/Timestamp' }
+    MyTeam:
+      type: object
+      required: [team, membership, conversationId]
+      properties:
+        team: { $ref: '#/components/schemas/TeamSummary' }
+        membership: { $ref: '#/components/schemas/TeamMembership' }
+        conversationId: { $ref: '#/components/schemas/Id' }
+    MyTeamPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/MyTeam' }
+    TeamDetail:
+      allOf:
+        - $ref: '#/components/schemas/MyTeam'
+        - type: object
+          required: [members, openReservedSeats, availableToPublish]
+          properties:
+            members:
+              type: array
+              items: { $ref: '#/components/schemas/TeamMembership' }
+            openReservedSeats:
+              type: integer
+              minimum: 0
+              description: Sum of unfilled seats on effectively open posts.
+            availableToPublish:
+              type: integer
+              minimum: 0
+              description: Target team size minus confirmed member count minus open reserved seats.
+
+    PostStatus:
+      type: string
+      enum: [OPEN, CLOSED, EXPIRED, FILLED]
+    PostReference:
+      type: object
+      required: [id, role, team, competition]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        role: { $ref: '#/components/schemas/RoleName' }
+        team: { $ref: '#/components/schemas/TeamReference' }
+        competition: { $ref: '#/components/schemas/CompetitionReference' }
+    RecruitmentPost:
+      allOf:
+        - $ref: '#/components/schemas/PostReference'
+        - type: object
+          required:
+            - captain
+            - confirmedMemberCount
+            - targetTeamSize
+            - description
+            - requiredSkills
+            - commitment
+            - goal
+            - slotsTotal
+            - slotsFilled
+            - slotsRemaining
+            - status
+            - closesAt
+            - createdAt
+            - updatedAt
+          properties:
+            captain: { $ref: '#/components/schemas/UserSummary' }
+            confirmedMemberCount: { type: integer, minimum: 1 }
+            targetTeamSize: { type: integer, minimum: 2 }
+            description: { type: string, minLength: 1, maxLength: 3000 }
+            requiredSkills: { $ref: '#/components/schemas/SkillList' }
+            commitment: { $ref: '#/components/schemas/WeeklyCommitment' }
+            goal: { type: [string, 'null'], maxLength: 300 }
+            slotsTotal: { type: integer, minimum: 1 }
+            slotsFilled:
+              type: integer
+              minimum: 0
+              description: Historical count of acceptances on this post.
+            slotsRemaining:
+              type: integer
+              minimum: 0
+              description: Open unfilled seats. Zero for a terminal post.
+            status: { $ref: '#/components/schemas/PostStatus' }
+            closesAt: { $ref: '#/components/schemas/Timestamp' }
+            createdAt: { $ref: '#/components/schemas/Timestamp' }
+            updatedAt: { $ref: '#/components/schemas/Timestamp' }
+    RecruitmentPostDetail:
+      allOf:
+        - $ref: '#/components/schemas/RecruitmentPost'
+        - type: object
+          required: [viewer]
+          properties:
+            viewer:
+              type: object
+              required: [applicationId, applyBlockedReason]
+              properties:
+                applicationId: { type: [string, 'null'], format: uuid }
+                applyBlockedReason:
+                  type: [string, 'null']
+                  enum: [APPLICATION_EXISTS, ALREADY_IN_TEAM, POST_NOT_OPEN, null]
+                  description: Null when the caller can currently apply, subject to revalidation on submission.
+    ManagedRecruitmentPost:
+      allOf:
+        - $ref: '#/components/schemas/RecruitmentPost'
+        - type: object
+          required: [hasApplications, pendingApplicationCount]
+          properties:
+            hasApplications:
+              type: boolean
+              description: True once any application has been submitted, including historical applications.
+            pendingApplicationCount: { type: integer, minimum: 0 }
+    RecruitmentPostPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/RecruitmentPost' }
+    ManagedRecruitmentPostPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/ManagedRecruitmentPost' }
+    NewTeamInput:
+      type: object
+      additionalProperties: false
+      required: [competitionId, name, targetTeamSize]
+      properties:
+        competitionId: { $ref: '#/components/schemas/Id' }
+        name: { type: string, minLength: 1, maxLength: 100 }
+        targetTeamSize:
+          type: integer
+          minimum: 2
+          description: Must satisfy the competition's known minimum and maximum sizes.
+    RecruitmentPostInput:
+      type: object
+      additionalProperties: false
+      required: [role, slotsTotal, description, requiredSkills, commitment, closesAt]
+      properties:
+        role: { $ref: '#/components/schemas/RoleName' }
+        slotsTotal: { type: integer, minimum: 1 }
+        description: { type: string, minLength: 1, maxLength: 3000 }
+        requiredSkills: { $ref: '#/components/schemas/SkillList' }
+        commitment: { $ref: '#/components/schemas/WeeklyCommitment' }
+        goal: { type: [string, 'null'], maxLength: 300 }
+        closesAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: Must be in the future at publication time.
+    PublishRecruitmentPostInput:
+      description: Exactly one of teamId or newTeam is required.
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [teamId, post]
+          properties:
+            teamId: { $ref: '#/components/schemas/Id' }
+            post: { $ref: '#/components/schemas/RecruitmentPostInput' }
+        - type: object
+          additionalProperties: false
+          required: [newTeam, post]
+          properties:
+            newTeam: { $ref: '#/components/schemas/NewTeamInput' }
+            post: { $ref: '#/components/schemas/RecruitmentPostInput' }
+    UpdateRecruitmentPostInput:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        role: { $ref: '#/components/schemas/RoleName' }
+        slotsTotal: { type: integer, minimum: 1 }
+        description: { type: string, minLength: 1, maxLength: 3000 }
+        requiredSkills: { $ref: '#/components/schemas/SkillList' }
+        commitment: { $ref: '#/components/schemas/WeeklyCommitment' }
+        goal: { type: [string, 'null'], maxLength: 300 }
+        closesAt: { $ref: '#/components/schemas/Timestamp' }
+
+    ApplicationStatus:
+      type: string
+      enum: [PENDING, ACCEPTED, REJECTED, WITHDRAWN, CLOSED]
+    ApplicationClosedReason:
+      type: string
+      enum: [POST_CLOSED, POST_EXPIRED, POST_FILLED, ALREADY_IN_TEAM]
+    Application:
+      type: object
+      required: [id, post, applicant, status, closedReason, message, cvShared, canDownloadCv, createdAt, resolvedAt]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        post: { $ref: '#/components/schemas/PostReference' }
+        applicant: { $ref: '#/components/schemas/UserSummary' }
+        status: { $ref: '#/components/schemas/ApplicationStatus' }
+        closedReason:
+          description: A reason is present exactly when status is CLOSED.
+          anyOf:
+            - $ref: '#/components/schemas/ApplicationClosedReason'
+            - { type: 'null' }
+        message: { type: [string, 'null'], maxLength: 1000 }
+        cvShared:
+          type: boolean
+          description: Consent still refers to an active CV. It may remain recorded after resolution.
+        canDownloadCv:
+          type: boolean
+          description: Whether the current caller may ask for a fresh link at the time of this response.
+        createdAt: { $ref: '#/components/schemas/Timestamp' }
+        resolvedAt:
+          description: Null only while pending.
+          anyOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - { type: 'null' }
+      allOf:
+        - if:
+            properties:
+              status: { const: CLOSED }
+          then:
+            additionalProperties: true
+            properties:
+              closedReason: { $ref: '#/components/schemas/ApplicationClosedReason' }
+          else:
+            additionalProperties: true
+            properties:
+              closedReason: { type: 'null' }
+        - if:
+            properties:
+              status: { const: PENDING }
+          then:
+            additionalProperties: true
+            properties:
+              resolvedAt: { type: 'null' }
+          else:
+            additionalProperties: true
+            properties:
+              resolvedAt: { $ref: '#/components/schemas/Timestamp' }
+    ApplicationPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/Application' }
+    SubmitApplicationInput:
+      type: object
+      additionalProperties: false
+      properties:
+        message:
+          type: [string, 'null']
+          maxLength: 1000
+          description: Optional short note. An omitted or blank note is stored as null.
+        cvId:
+          type: [string, 'null']
+          format: uuid
+          description: A specific active CV to share. An omitted or null ID grants no consent.
+    ApplicationDecisionInput:
+      type: object
+      additionalProperties: false
+      required: [decision]
+      properties:
+        decision: { type: string, enum: [ACCEPT, REJECT] }
+    CvSharingInput:
+      type: object
+      additionalProperties: false
+      required: [cvId]
+      properties:
+        cvId: { type: [string, 'null'], format: uuid }
+
+    ChatRequestStatus:
+      type: string
+      enum: [PENDING, ACCEPTED, CLOSED]
+    MessageText:
+      type: string
+      minLength: 1
+      maxLength: 2000
+      description: Plain text. Whitespace-only text is invalid after trimming.
+    SendChatRequestInput:
+      type: object
+      additionalProperties: false
+      required: [recipientId, text]
+      properties:
+        recipientId: { $ref: '#/components/schemas/Id' }
+        text: { $ref: '#/components/schemas/MessageText' }
+        recruitmentPostId:
+          $ref: '#/components/schemas/Id'
+          description: Optional post context when the user opens messaging from a recruitment post.
+    ChatRequest:
+      type: object
+      required: [id, sender, recipient, text, recruitmentPostId, status, conversationId, createdAt]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        sender: { $ref: '#/components/schemas/UserSummary' }
+        recipient: { $ref: '#/components/schemas/UserSummary' }
+        text: { $ref: '#/components/schemas/MessageText' }
+        recruitmentPostId: { type: [string, 'null'], format: uuid }
+        status:
+          $ref: '#/components/schemas/ChatRequestStatus'
+          description: Ignore and block both surface as CLOSED.
+        conversationId:
+          type: [string, 'null']
+          format: uuid
+          description: Non-null only on an accepted request.
+        createdAt: { $ref: '#/components/schemas/Timestamp' }
+    ChatRequestDecisionInput:
+      type: object
+      additionalProperties: false
+      required: [decision]
+      properties:
+        decision: { type: string, enum: [ACCEPT, IGNORE, BLOCK] }
+    ChatRequestPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/ChatRequest' }
+    ConversationKind:
+      type: string
+      enum: [DIRECT, TEAM]
+    Conversation:
+      type: object
+      required: [id, kind, team, peer, lastMessage, updatedAt]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        kind: { $ref: '#/components/schemas/ConversationKind' }
+        team:
+          description: Present for team chat and null for direct chat.
+          anyOf:
+            - $ref: '#/components/schemas/TeamReference'
+            - { type: 'null' }
+        peer:
+          description: The other user for direct chat, or null for team chat.
+          anyOf:
+            - $ref: '#/components/schemas/UserSummary'
+            - { type: 'null' }
+        lastMessage:
+          anyOf:
+            - $ref: '#/components/schemas/Message'
+            - { type: 'null' }
+        updatedAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: Last message time, or conversation creation time when empty.
+    ConversationPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/Conversation' }
+    Message:
+      type: object
+      required: [id, conversationId, sender, text, createdAt]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        conversationId: { $ref: '#/components/schemas/Id' }
+        sender: { $ref: '#/components/schemas/UserSummary' }
+        text: { $ref: '#/components/schemas/MessageText' }
+        createdAt: { $ref: '#/components/schemas/Timestamp' }
+    SendMessageInput:
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text: { $ref: '#/components/schemas/MessageText' }
+    MessagePage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/Message' }
+
+    NotificationType:
+      type: string
+      enum:
+        - APPLICATION_SUBMITTED
+        - APPLICATION_ACCEPTED
+        - APPLICATION_REJECTED
+        - APPLICATION_WITHDRAWN
+        - APPLICATION_CLOSED
+        - CHAT_REQUEST_RECEIVED
+        - CHAT_REQUEST_ACCEPTED
+        - MESSAGE_RECEIVED
+    Notification:
+      type: object
+      required: [id, type, actor, target, createdAt, readAt]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        type: { $ref: '#/components/schemas/NotificationType' }
+        actor:
+          description: User responsible for the event, or null when the action was triggered by the system.
+          anyOf:
+            - $ref: '#/components/schemas/UserSummary'
+            - { type: 'null' }
+        target: { $ref: '#/components/schemas/ResourceReference' }
+        createdAt: { $ref: '#/components/schemas/Timestamp' }
+        readAt:
+          anyOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - { type: 'null' }
+    NotificationPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items, unreadCount]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/Notification' }
+            unreadCount:
+              type: integer
+              minimum: 0
+              description: Total unread notifications across the caller's inbox.
+    MarkNotificationReadInput:
+      type: object
+      additionalProperties: false
+      required: [read]
+      properties:
+        read: { type: boolean, const: true }
