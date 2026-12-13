@@ -24,8 +24,10 @@
     "db:migrate:prod": "prisma migrate deploy",
     "contracts:lint": "redocly lint openapi/openapi.json",
     "contracts:generate": "node --import tsx scripts/export-openapi.ts && openapi-typescript openapi/openapi.json -o openapi/generated/core-api.d.ts",
-    "contracts:check": "npm run contracts:generate && npm run contracts:lint",
-    "contracts:sync": "npm run contracts:generate && node scripts/sync-contracts.mjs"
+    "contracts:mvp:lint": "redocly lint openapi/mvp-v1.yaml",
+    "contracts:mvp:generate": "openapi-typescript openapi/mvp-v1.yaml -o openapi/generated/mvp-v1.d.ts",
+    "contracts:check": "npm run contracts:generate && npm run contracts:lint && npm run contracts:mvp:lint && npm run contracts:mvp:generate",
+    "contracts:sync": "npm run contracts:generate && npm run contracts:mvp:generate && node scripts/sync-contracts.mjs"
   },
   "dependencies": {
     "@nestjs/common": "12.6.3",

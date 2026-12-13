@@ -22,7 +22,7 @@ tags:
   - name: CV
     description: Private PDF storage and application-specific consent.
   - name: Competitions
-    description: Discovery of competitions curated from official sources.
+    description: Discovery of verified competitions and internal moderation of proposals.
   - name: Recruitment
     description: Open recruitment and captain-managed posts.
   - name: Teams
@@ -51,6 +51,7 @@ paths:
                 userId: 29c54fce-0e3a-4e95-8d93-a53ede447164
                 profile: null
                 cv: null
+                canModerateCompetitions: false
         '401': { $ref: '#/components/responses/Unauthenticated' }
         default: { $ref: '#/components/responses/UnexpectedError' }
 
@@ -204,16 +205,13 @@ paths:
       operationId: listCompetitions
       summary: Browse featured competitions or search the competition catalog
       description: |
-        Home sends featured=true. Search omits it and controls its own filters.
-        Keyword matches the title, organizer or category label. Category and mode combine with AND.
+        Only VERIFIED competitions appear. Home sends featured=true and may send
+        category. Search and the new-post competition picker use q.
+        Keyword matches the title or organizer.
         Order by registration deadline ascending with unknown deadlines last, then ID ascending.
       parameters:
         - $ref: '#/components/parameters/Keyword'
         - $ref: '#/components/parameters/Category'
-        - name: mode
-          in: query
-          description: Event format. An unknown format is excluded when this filter is applied.
-          schema: { $ref: '#/components/schemas/ParticipationMode' }
         - name: featured
           in: query
           description: Set to true to request the curated featured subset. Omit or set to false for all matching entries.
@@ -240,6 +238,7 @@ paths:
       operationId: getCompetition
       summary: Inspect a competition and its official source
       description: |
+        Only VERIFIED competitions are visible here. Other statuses return 404.
         The official link opens outside the in-app application flow. List open
         recruitment for this competition with GET /v1/recruitment-posts?competitionId=...
       responses:
@@ -253,6 +252,8 @@ paths:
                 title: Campus Design Challenge
                 category: DESIGN
                 coverImageUrl: null
+                verificationStatus: VERIFIED
+                reviewReason: null
                 organizerName: Campus Design Club
                 locationLabel: Toàn quốc
                 mode: ONLINE
@@ -268,24 +269,96 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         default: { $ref: '#/components/responses/UnexpectedError' }
 
+  /v1/admin/competitions:
+    get:
+      tags: [Competitions]
+      operationId: listPendingCompetitions
+      summary: List pending competition proposals for an administrator
+      description: Admin only. Order by proposal creation time ascending, then ID ascending.
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Pending proposals with recruitment context.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CompetitionReviewPage' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/InvalidInput' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+  /v1/admin/competitions/{competitionId}:
+    parameters:
+      - $ref: '#/components/parameters/CompetitionId'
+    get:
+      tags: [Competitions]
+      operationId: getCompetitionReview
+      summary: Open a competition for administrative review
+      description: Admin only. Returns the record in any verification status.
+      responses:
+        '200':
+          description: Competition and review context.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CompetitionReview' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+    patch:
+      tags: [Competitions]
+      operationId: resolveCompetitionReview
+      summary: Verify, correct, merge, or reject a competition
+      description: |
+        Admin only. VERIFY applies corrections and publishes the same record.
+        UPDATE applies corrections to a VERIFIED record. MERGE moves eligible
+        teams to a VERIFIED record. Conflicting teams stay linked to the source
+        for history, with open recruitment closed only if the admin confirms it.
+        REJECT closes open recruitment and pending applications without deleting history.
+        Moderation decisions are atomic. Only the current state can be resolved.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CompetitionReviewInput' }
+            example:
+              action: VERIFY
+              changes:
+                title: Campus Design Sprint 2027
+                officialUrl: https://campus.example.org/design-sprint-2027
+      responses:
+        '200':
+          description: Updated source record and its final review state.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CompetitionReview' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/InvalidInput' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
   /v1/recruitment-posts:
     get:
       tags: [Recruitment]
       operationId: listRecruitmentPosts
-      summary: Browse and filter open recruitment posts
+      summary: Search or list open recruitment posts for a competition
       description: |
-        Used by the Current Recruitment tab on Home and the Teams tab in Search.
-        Only posts effectively OPEN with seats remaining are included.
+        Teams Search uses q and includes eligible posts for PENDING_VERIFICATION
+        competitions. The competition detail uses competitionId and requires a
+        VERIFIED competition. Only effectively OPEN posts with seats remain visible.
+        A request for a non-verified competitionId returns 404.
         Keyword matches the team name, role, skills or competition title.
         Order by publication time descending, then ID descending.
       parameters:
         - $ref: '#/components/parameters/Keyword'
-        - $ref: '#/components/parameters/Category'
         - $ref: '#/components/parameters/CompetitionFilter'
-        - name: mode
-          in: query
-          description: How the recruiting team works together.
-          schema: { $ref: '#/components/schemas/ParticipationMode' }
         - $ref: '#/components/parameters/Cursor'
         - $ref: '#/components/parameters/Limit'
       responses:
@@ -297,6 +370,7 @@ paths:
         '400': { $ref: '#/components/responses/InvalidRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/InvalidInput' }
         default: { $ref: '#/components/responses/UnexpectedError' }
     post:
@@ -307,8 +381,11 @@ paths:
         For newTeam, create the team, the caller's confirmed captain membership,
         the team conversation and the first post atomically. Close the caller's
         other pending applications for this competition as ALREADY_IN_TEAM.
-        For teamId, require the current captain. Check seat allowance atomically
-        for both forms. Return ALREADY_IN_TEAM or TEAM_CAPACITY_EXCEEDED on conflict.
+        Use a verified competitionId or supply competitionProposal. A proposal
+        creates or reuses a pending record by its source URL in the same transaction.
+        A matching verified URL returns COMPETITION_ALREADY_EXISTS with its ID.
+        For teamId, require the current captain and an eligible competition state.
+        Check seat allowance atomically in all forms.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -335,6 +412,27 @@ paths:
                       maxHoursPerWeek: 8
                     goal: Hoàn thiện demo trong ngày thi.
                     closesAt: '2026-12-21T16:59:00Z'
+              proposedCompetition:
+                summary: Propose a competition and publish its first recruiting post
+                value:
+                  newTeam:
+                    competitionProposal:
+                      title: Campus Design Sprint
+                      organizerName: CLB Thiết kế Sinh viên
+                      category: DESIGN
+                      officialUrl: https://campus.example.org/design-sprint
+                    name: Studio North
+                    targetTeamSize: 3
+                  post:
+                    role: UI/UX Designer
+                    slotsTotal: 1
+                    description: Xây prototype và chuẩn bị phần phản biện.
+                    requiredSkills: [Figma]
+                    commitment:
+                      mode: ONLINE
+                      minHoursPerWeek: 6
+                      maxHoursPerWeek: 8
+                    closesAt: '2027-03-12T16:59:00Z'
               existingTeam:
                 summary: Recruit one role for a team the caller manages
                 value:
@@ -379,7 +477,10 @@ paths:
       tags: [Recruitment]
       operationId: getRecruitmentPost
       summary: View a recruitment post and the caller's application eligibility
-      description: A known post remains readable after closure. Eligibility is evaluated again on submission.
+      description: |
+        A known post remains readable after closure. The nested competition
+        reference carries verification status and the rejection reason when applicable.
+        Eligibility is evaluated again on submission.
       responses:
         '200':
           description: Post and viewer-specific application information.
@@ -689,7 +790,9 @@ paths:
       description: |
         Review only a pending application on an open post. Acceptance consumes
         one seat and immediately confirms team membership in the same atomic
-        operation. Close pending applications affected by the seat or by the
+        operation. ACCEPT requires a VERIFIED competition. A pending competition
+        returns COMPETITION_NOT_VERIFIED and leaves the application pending.
+        Close pending applications affected by the seat or by the
         one-team-per-competition rule. An identical decision can be replayed
         without repeating membership or notification effects. A conflicting
         terminal state returns APPLICATION_NOT_PENDING.
@@ -718,6 +821,8 @@ paths:
                     title: Campus Design Challenge
                     category: DESIGN
                     coverImageUrl: null
+                    verificationStatus: VERIFIED
+                    reviewReason: null
                 applicant:
                   id: 29c54fce-0e3a-4e95-8d93-a53ede447164
                   displayName: Nguyễn An
@@ -1089,7 +1194,7 @@ components:
     CompetitionFilter:
       name: competitionId
       in: query
-      description: Return entries for this competition.
+      description: Return entries for this competition. Recruitment discovery requires a verified competition ID.
       schema: { $ref: '#/components/schemas/Id' }
     PostId:
       name: postId
@@ -1244,6 +1349,11 @@ components:
         - ALREADY_IN_TEAM
         - POST_FIELDS_LOCKED
         - POST_NOT_OPEN
+        - COMPETITION_ALREADY_EXISTS
+        - COMPETITION_NOT_VERIFIED
+        - COMPETITION_NOT_RECRUITABLE
+        - COMPETITION_REVIEW_RESOLVED
+        - COMPETITION_MERGE_CONFLICT
         - APPLICATION_EXISTS
         - APPLICATION_NOT_PENDING
         - CV_NOT_CURRENT
@@ -1287,7 +1397,7 @@ components:
       properties:
         kind:
           type: string
-          enum: [TEAM, APPLICATION, CHAT_REQUEST, CONVERSATION]
+          enum: [COMPETITION, TEAM, RECRUITMENT_POST, APPLICATION, CHAT_REQUEST, CONVERSATION]
         id: { $ref: '#/components/schemas/Id' }
 
     Category:
@@ -1367,7 +1477,7 @@ components:
         updatedAt: { $ref: '#/components/schemas/Timestamp' }
     Me:
       type: object
-      required: [userId, profile, cv]
+      required: [userId, profile, cv, canModerateCompetitions]
       properties:
         userId:
           $ref: '#/components/schemas/Id'
@@ -1380,6 +1490,9 @@ components:
           anyOf:
             - $ref: '#/components/schemas/CvMetadata'
             - { type: 'null' }
+        canModerateCompetitions:
+          type: boolean
+          description: Show administrative navigation when true. The API still checks permission on every admin endpoint.
     CvMetadata:
       type: object
       required: [id, fileName, sizeBytes, uploadedAt]
@@ -1399,21 +1512,41 @@ components:
           description: Presigned GET URL. Treat it as sensitive until it expires.
         expiresAt: { $ref: '#/components/schemas/Timestamp' }
 
+    CompetitionVerificationStatus:
+      type: string
+      enum: [PENDING_VERIFICATION, VERIFIED, REJECTED, MERGED]
+    CompetitionTitle:
+      type: string
+      minLength: 1
+      maxLength: 160
+    OrganizerName:
+      type: string
+      minLength: 1
+      maxLength: 160
+    OfficialCompetitionUrl:
+      type: string
+      format: uri
+      pattern: '^https://'
+      maxLength: 2048
     CompetitionReference:
       type: object
-      required: [id, title, category, coverImageUrl]
+      required: [id, title, category, coverImageUrl, verificationStatus, reviewReason]
       properties:
         id: { $ref: '#/components/schemas/Id' }
-        title: { type: string }
+        title: { $ref: '#/components/schemas/CompetitionTitle' }
         category: { $ref: '#/components/schemas/Category' }
         coverImageUrl: { type: [string, 'null'], format: uri }
+        verificationStatus: { $ref: '#/components/schemas/CompetitionVerificationStatus' }
+        reviewReason:
+          type: [string, 'null']
+          description: Participant-facing reason when a proposal is rejected. Null otherwise.
     CompetitionSummary:
       allOf:
         - $ref: '#/components/schemas/CompetitionReference'
         - type: object
           required: [organizerName, locationLabel, mode, registrationDeadlineAt, featured]
           properties:
-            organizerName: { type: string }
+            organizerName: { $ref: '#/components/schemas/OrganizerName' }
             locationLabel: { type: [string, 'null'], example: Toàn quốc }
             mode:
               anyOf:
@@ -1431,7 +1564,7 @@ components:
           required: [description, officialUrl, minTeamSize, maxTeamSize]
           properties:
             description: { type: string }
-            officialUrl: { type: string, format: uri, pattern: '^https://' }
+            officialUrl: { $ref: '#/components/schemas/OfficialCompetitionUrl' }
             minTeamSize: { type: [integer, 'null'], minimum: 1 }
             maxTeamSize: { type: [integer, 'null'], minimum: 1 }
     CompetitionPage:
@@ -1443,6 +1576,92 @@ components:
             items:
               type: array
               items: { $ref: '#/components/schemas/CompetitionSummary' }
+
+    CompetitionProposalInput:
+      type: object
+      additionalProperties: false
+      required: [title, organizerName, category, officialUrl]
+      properties:
+        title: { $ref: '#/components/schemas/CompetitionTitle' }
+        organizerName: { $ref: '#/components/schemas/OrganizerName' }
+        category: { $ref: '#/components/schemas/Category' }
+        officialUrl: { $ref: '#/components/schemas/OfficialCompetitionUrl' }
+    CompetitionReview:
+      allOf:
+        - $ref: '#/components/schemas/Competition'
+        - type: object
+          required: [mergedIntoCompetitionId, latestRecruitmentPost]
+          properties:
+            mergedIntoCompetitionId:
+              type: [string, 'null']
+              format: uuid
+            latestRecruitmentPost:
+              description: Most recently published post still linked to this record, including closed posts.
+              anyOf:
+                - $ref: '#/components/schemas/PostReference'
+                - { type: 'null' }
+    CompetitionReviewPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/CompetitionReview' }
+    CompetitionCorrections:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        title: { $ref: '#/components/schemas/CompetitionTitle' }
+        organizerName: { $ref: '#/components/schemas/OrganizerName' }
+        category: { $ref: '#/components/schemas/Category' }
+        officialUrl: { $ref: '#/components/schemas/OfficialCompetitionUrl' }
+        description: { type: string, maxLength: 3000 }
+        coverImageUrl: { type: [string, 'null'], format: uri, pattern: '^https://', maxLength: 2048 }
+        locationLabel: { type: [string, 'null'], minLength: 1, maxLength: 120 }
+        mode:
+          anyOf:
+            - $ref: '#/components/schemas/ParticipationMode'
+            - { type: 'null' }
+        registrationDeadlineAt:
+          anyOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - { type: 'null' }
+        minTeamSize: { type: [integer, 'null'], minimum: 1 }
+        maxTeamSize: { type: [integer, 'null'], minimum: 1 }
+        featured: { type: boolean }
+    CompetitionReviewInput:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [action]
+          properties:
+            action: { type: string, const: VERIFY }
+            changes: { $ref: '#/components/schemas/CompetitionCorrections' }
+        - type: object
+          additionalProperties: false
+          required: [action, changes]
+          properties:
+            action: { type: string, const: UPDATE }
+            changes: { $ref: '#/components/schemas/CompetitionCorrections' }
+        - type: object
+          additionalProperties: false
+          required: [action, canonicalCompetitionId]
+          properties:
+            action: { type: string, const: MERGE }
+            canonicalCompetitionId: { $ref: '#/components/schemas/Id' }
+            closeConflictingTeams:
+              type: boolean
+              default: false
+              description: Explicitly allow closure of recruiting posts for conflicting teams.
+        - type: object
+          additionalProperties: false
+          required: [action, reason]
+          properties:
+            action: { type: string, const: REJECT }
+            reason: { type: string, minLength: 1, maxLength: 500 }
 
     TeamRole:
       type: string
@@ -1538,6 +1757,7 @@ components:
             - slotsFilled
             - slotsRemaining
             - status
+            - moderationClosedReason
             - closesAt
             - createdAt
             - updatedAt
@@ -1559,6 +1779,9 @@ components:
               minimum: 0
               description: Open unfilled seats. Zero for a terminal post.
             status: { $ref: '#/components/schemas/PostStatus' }
+            moderationClosedReason:
+              type: [string, 'null']
+              enum: [COMPETITION_REJECTED, COMPETITION_MERGE_CONFLICT, null]
             closesAt: { $ref: '#/components/schemas/Timestamp' }
             createdAt: { $ref: '#/components/schemas/Timestamp' }
             updatedAt: { $ref: '#/components/schemas/Timestamp' }
@@ -1606,16 +1829,25 @@ components:
               type: array
               items: { $ref: '#/components/schemas/ManagedRecruitmentPost' }
     NewTeamInput:
-      type: object
-      additionalProperties: false
-      required: [competitionId, name, targetTeamSize]
-      properties:
-        competitionId: { $ref: '#/components/schemas/Id' }
-        name: { type: string, minLength: 1, maxLength: 100 }
-        targetTeamSize:
-          type: integer
-          minimum: 2
-          description: Must satisfy the competition's known minimum and maximum sizes.
+      description: Supply exactly one of competitionId and competitionProposal.
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [competitionId, name, targetTeamSize]
+          properties:
+            competitionId: { $ref: '#/components/schemas/Id' }
+            name: { type: string, minLength: 1, maxLength: 100 }
+            targetTeamSize:
+              type: integer
+              minimum: 2
+              description: Must satisfy the competition's known minimum and maximum sizes.
+        - type: object
+          additionalProperties: false
+          required: [competitionProposal, name, targetTeamSize]
+          properties:
+            competitionProposal: { $ref: '#/components/schemas/CompetitionProposalInput' }
+            name: { type: string, minLength: 1, maxLength: 100 }
+            targetTeamSize: { type: integer, minimum: 2 }
     RecruitmentPostInput:
       type: object
       additionalProperties: false
@@ -1663,7 +1895,7 @@ components:
       enum: [PENDING, ACCEPTED, REJECTED, WITHDRAWN, CLOSED]
     ApplicationClosedReason:
       type: string
-      enum: [POST_CLOSED, POST_EXPIRED, POST_FILLED, ALREADY_IN_TEAM]
+      enum: [POST_CLOSED, POST_EXPIRED, POST_FILLED, ALREADY_IN_TEAM, COMPETITION_REJECTED, COMPETITION_MERGE_CONFLICT]
     Application:
       type: object
       required: [id, post, applicant, status, closedReason, message, cvShared, canDownloadCv, createdAt, resolvedAt]
@@ -1865,6 +2097,9 @@ components:
         - APPLICATION_REJECTED
         - APPLICATION_WITHDRAWN
         - APPLICATION_CLOSED
+        - COMPETITION_VERIFIED
+        - COMPETITION_REJECTED
+        - COMPETITION_MERGED
         - CHAT_REQUEST_RECEIVED
         - CHAT_REQUEST_ACCEPTED
         - MESSAGE_RECEIVED

@@ -14,10 +14,13 @@
 | `PUT /v1/me/cv` | Upload hoặc thay PDF qua NestJS. |
 | `DELETE /v1/me/cv/{cvId}` | Gỡ đúng phiên bản CV đã chọn. |
 | `POST /v1/me/cv/download-link` | Mở CV hiện tại của mình. |
-| `GET /v1/competitions` | Xem cuộc thi nổi bật, tìm và lọc cuộc thi. |
+| `GET /v1/competitions` | Xem cuộc thi nổi bật hoặc tìm cuộc thi đã xác minh theo từ khóa. |
 | `GET /v1/competitions/{competitionId}` | Xem chi tiết, thể lệ quy mô đội và link chính thức. |
-| `GET /v1/recruitment-posts` | Xem các bài còn tuyển, tìm hoặc lọc theo cuộc thi. |
-| `POST /v1/recruitment-posts` | Đăng bài tuyển đầu tiên kèm tạo đội hoặc đăng thêm cho đội đang quản lý. |
+| `GET /v1/admin/competitions` | Admin xem hàng chờ đề xuất. |
+| `GET /v1/admin/competitions/{competitionId}` | Admin xem chi tiết bản ghi và bài tuyển liên quan. |
+| `PATCH /v1/admin/competitions/{competitionId}` | Admin xác minh, chỉnh thông tin, gộp trùng hoặc từ chối đề xuất. |
+| `GET /v1/recruitment-posts` | Tìm đội đang tuyển theo từ khóa hoặc lấy bài tuyển theo ID cuộc thi. |
+| `POST /v1/recruitment-posts` | Đăng bài đầu tiên và tạo đội, kèm đề xuất cuộc thi khi cần, hoặc đăng thêm cho đội đang quản lý. |
 | `GET /v1/recruitment-posts/{postId}` | Xem chi tiết bài và khả năng ứng tuyển của tài khoản hiện tại. |
 | `PATCH /v1/recruitment-posts/{postId}` | Trưởng đội cập nhật bài đang mở. |
 | `POST /v1/recruitment-posts/{postId}/close` | Trưởng đội đóng bài và trả các suất chưa lấp về hạn mức. |
@@ -47,23 +50,34 @@
 ## Phiên và quy ước client
 
 - App đăng nhập Google, làm mới phiên và đăng xuất qua Supabase Auth. Gửi access token Supabase bằng `Authorization: Bearer <access_token>`. NestJS xác minh chữ ký bằng JWKS của project dùng khóa bất đối xứng, kiểm tra issuer, audience `authenticated`, hạn token và `sub`. API lấy quyền từ dữ liệu nghiệp vụ hiện tại. [Supabase Auth JWTs](https://supabase.com/docs/guides/auth/jwts)
-- `GET /v1/me` dùng `sub` đã xác minh làm `userId`. Nếu `profile: null`, app mở onboarding. Tên hiển thị là dữ liệu tối thiểu. Các trường tùy chọn dùng `null` hoặc mảng rỗng theo schema, gồm `interests: []` khi bỏ qua chọn lĩnh vực. Các endpoint nghiệp vụ khác yêu cầu hồ sơ hoàn tất.
+- `GET /v1/me` dùng `sub` đã xác minh làm `userId`. Nếu `profile: null`, app mở onboarding. Các trường tùy chọn dùng `null` hoặc mảng rỗng theo schema, gồm `interests: []` khi bỏ qua chọn lĩnh vực. `canModerateCompetitions` quyết định có hiển thị lối vào màn admin. NestJS kiểm tra quyền tại mỗi endpoint admin từ danh sách `sub` được cấp vai trò trong cấu hình backend. Các endpoint nghiệp vụ yêu cầu hồ sơ hoàn tất.
 - Tất cả ID nghiệp vụ là UUID. JSON dùng `camelCase`, thời gian RFC 3339 UTC kết thúc bằng `Z`. App hiển thị giờ địa phương. Với `PATCH`, trường bị lược bỏ được giữ nguyên. `null` là giá trị hợp lệ tại các trường khai báo nullable. Chuỗi nhập được trim trước khi kiểm tra độ dài và chuỗi chỉ gồm khoảng trắng được xử lý theo schema của từng trường.
-- Mỗi danh sách trả `items` và `nextCursor`. Mặc định 20 mục, tối đa 50. Dùng nguyên `nextCursor` cho cùng endpoint, tài khoản và bộ lọc. Đổi bộ lọc thì bỏ cursor và tải lại từ đầu. Khi danh sách thay đổi giữa các lần tải, app đồng bộ theo ID. Kết quả rỗng trả `200` với `items: []` và `nextCursor: null`.
+- Mỗi danh sách trả `items` và `nextCursor`. Mặc định 20 mục, tối đa 50. Dùng nguyên `nextCursor` cho cùng endpoint, tài khoản và tham số truy vấn. Khi đổi từ khóa hoặc tham số, tải lại từ trang đầu. Khi danh sách thay đổi giữa các lần tải, app đồng bộ theo ID. Kết quả rỗng trả `200` với `items: []` và `nextCursor: null`.
 - `201` dành cho lần tạo thành công, `200` trả dữ liệu hiện tại và `204` có body rỗng. Các response nghiệp vụ dùng `Cache-Control: no-store`. [HTTP Semantics](https://www.rfc-editor.org/rfc/rfc9110.html)
 
 ### Khám phá và tìm kiếm
 
-Home dùng `GET /v1/competitions?featured=true` ở tab **Cuộc thi nổi bật** và `GET /v1/recruitment-posts` ở tab **Bài tuyển hiện tại**. Search dùng lại hai endpoint theo tab người dùng chọn. Kết hợp các tham số đã chọn bằng AND, ví dụ `category=MARKETING&mode=ONLINE`. Gỡ một tag thì bỏ đúng tham số tương ứng. App lưu trạng thái tìm kiếm và điều hướng khi mở `officialUrl` rồi quay lại.
+1. **Home.** `GET /v1/competitions?featured=true` tải một danh sách cuộn dọc. Các nút lĩnh vực trên Home truyền `category` cho cùng danh sách. Từ chi tiết cuộc thi, mục **Các đội thi đang tuyển** gọi `GET /v1/recruitment-posts?competitionId=...`. Chạm vào một bài để xem chi tiết rồi ứng tuyển. Quay lại từ nguồn chính thức giữ ngữ cảnh.
+2. **Search.** Hai tab **Đội đang tuyển** và **Cuộc thi** dùng `q` trên endpoint tương ứng. Đổi tab do người dùng chủ động. Thanh tìm cố định khi cuộn. `q` khớp chuỗi con, bỏ phân biệt hoa thường và dấu tiếng Việt, gồm `đ` và `d`. Phạm vi khớp gồm tên cuộc thi và ban tổ chức ở tab **Cuộc thi**, tên đội, vai trò, kỹ năng và tên cuộc thi ở tab **Đội đang tuyển**.
+3. **Hiển thị.** Danh mục cuộc thi, chi tiết cuộc thi và gợi ý khi đăng bài lấy các bản ghi `VERIFIED`. Cuộc thi `PENDING_VERIFICATION` xuất hiện dưới dạng thông tin đính kèm trên bài tuyển hoặc đơn liên quan. Search vẫn trả về các bài tuyển còn mở của cuộc thi đó ở tab **Đội đang tuyển**. Khi tra bằng ID cuộc thi chưa xác minh qua endpoint danh mục hoặc danh sách đội theo cuộc thi, API trả `404`.
+4. **Ngày và địa điểm.** `locationLabel` ghi địa điểm hoặc phạm vi do nguồn chính thức công bố. `registrationDeadlineAt` là hạn đăng ký cuộc thi. `closesAt` là hạn nhận đơn tìm đội.
 
-Lọc theo lĩnh vực và hình thức tham gia. `q` khớp chuỗi con trong các trường được liệt kê ở OpenAPI, bỏ phân biệt hoa thường và dấu tiếng Việt, gồm `đ` và `d`. `locationLabel` hiển thị địa điểm hoặc phạm vi do nguồn chính thức công bố, ví dụ `Toàn quốc`. Hạn đăng ký chính thức là `registrationDeadlineAt`. Hạn nhận đơn tìm đội trên Multition là `closesAt`.
+### Đề xuất và xác minh cuộc thi
+
+1. Khi tìm không thấy, trưởng đội điền tên cuộc thi, ban tổ chức, lĩnh vực và link nguồn HTTPS ngay trong form đăng bài. `newTeam` nhận đúng một trong `competitionId` đã xác minh hoặc `competitionProposal`. Nguồn demo đầu kỳ do nhóm seed với ID ổn định và trạng thái `VERIFIED`.
+2. Đăng bài và tạo hoặc dùng lại bản ghi `PENDING_VERIFICATION` diễn ra cùng giao dịch tạo đội, tư cách trưởng đội, chat và bài tuyển. Đối chiếu URL nguồn sau khi chuẩn hóa host, cổng mặc định và bỏ fragment, giữ path và query. Nếu trùng URL đang chờ, dùng cùng ID và giữ thông tin đề xuất gốc cho admin kiểm tra. Nếu trùng URL cuộc thi đã xác minh, trả `409 COMPETITION_ALREADY_EXISTS` với `resource.kind = COMPETITION` và ID để app chọn lại mà vẫn giữ dữ liệu đã điền. URL trùng ở hai kỳ thi khác nhau cần nguồn riêng phù hợp với từng kỳ. Tiêu đề tương tự dùng để gợi ý, URL không khớp do admin xem xét gộp.
+3. Bài tuyển mới lên Search ngay nếu còn mở. Ứng viên gửi, theo dõi và rút đơn như bình thường. Trưởng đội có thể xem và từ chối đơn theo quy tắc hiện có. Khi trưởng đội bấm chấp nhận trước xác minh, API trả `409 COMPETITION_NOT_VERIFIED`, giữ nguyên đơn và số suất.
+4. **Xác minh và chỉnh sửa.** `VERIFY` chuyển bản ghi đang chờ sang `VERIFIED` và cập nhật thông tin cùng lúc. `UPDATE` chỉnh bản ghi đã xác minh. Bài tuyển và đơn đọc thông tin mới từ cùng ID. `featured` do admin quyết định, mặc định của đề xuất là `false`. Khi sửa giới hạn quy mô, API trả `422` nếu giới hạn không hợp lệ hoặc mâu thuẫn với quy mô của đội hiện tại. Nếu URL sửa trùng một bản ghi đang chờ hoặc đã xác minh, trả `409 COMPETITION_ALREADY_EXISTS` với ID của bản ghi đó cho admin.
+5. **Gộp trùng.** `MERGE` chuyển đội phù hợp sang một ID đích `VERIFIED`. Bài và đơn giữ ID cũ, đọc cuộc thi qua đội. Các đơn đang chờ trên đội vừa chuyển của ứng viên đã có đội ở đích, và các đơn đang chờ khác của trưởng đội vừa chuyển vào đích, đóng với `ALREADY_IN_TEAM`. Nếu trưởng đội đã có đội ở đích, hoặc quy mô đội không phù hợp, trả `409 COMPETITION_MERGE_CONFLICT` và chưa thay đổi dữ liệu. Khi admin gửi lại với `closeConflictingTeams: true`, chỉ các đội xung đột được giữ ở nguồn, đóng bài còn mở và đơn đang chờ với mã `COMPETITION_MERGE_CONFLICT`. Giữ tư cách thành viên, ID chat và lịch sử của các đội. Ghi `MERGED` và ID đích trên bản ghi nguồn.
+6. **Từ chối.** `REJECT` yêu cầu lý do hiển thị cho trưởng đội và ứng viên. Cập nhật cuộc thi thành `REJECTED`, đóng bài còn mở và đóng đơn đang chờ với `COMPETITION_REJECTED`. Các đội, đơn và chat đã lưu vẫn xem được theo quyền hiện có. Bài mới trên đội của nguồn đã từ chối hoặc gộp trả `409 COMPETITION_NOT_RECRUITABLE`. Xử lý các bài đã hết hạn trước khi áp dụng kết quả xác minh cho các bài còn mở.
+7. Xác minh, gộp hoặc từ chối cập nhật cùng giao dịch với các thay đổi đội, bài, đơn và thông báo liên quan. Quyền và ràng buộc đội được kiểm tra lại tại thời điểm ghi. Gửi lại cùng kết quả đã ghi trả bản ghi hiện tại và giữ nguyên các hiệu ứng đã xử lý. Quyết định mâu thuẫn trên đề xuất đã xử lý trả `409 COMPETITION_REVIEW_RESOLVED`. Muốn chỉnh tiếp dữ liệu của cuộc thi đã xác minh dùng `UPDATE`.
 
 ### Đăng bài, ứng tuyển và tham gia đội
 
-1. **Đăng bài.** Request gửi đúng một trong `newTeam` và `teamId`. `newTeam` kèm `competitionId`, tên và quy mô mục tiêu. Một giao dịch tạo đội, tư cách trưởng đội, chat đội và bài đầu tiên. Dữ liệu đội hình chỉ gồm các tài khoản Multition đã xác nhận. Quy mô đội từ 2 trở lên và tuân theo giới hạn công bố nếu có.
+1. **Đăng bài.** Request gửi đúng một trong `newTeam` và `teamId`. `newTeam` kèm tên, quy mô mục tiêu và lựa chọn cuộc thi hoặc đề xuất như trên. Dữ liệu đội hình chỉ gồm các tài khoản Multition đã xác nhận. Quy mô đội từ 2 trở lên và tuân theo giới hạn công bố nếu có.
 2. **Giữ số suất.** `availableToPublish = targetTeamSize - confirmedMemberCount - openReservedSeats`. `openReservedSeats` là tổng `slotsTotal - slotsFilled` của các bài đang mở và còn hạn. Đội 3/4 người đang mở 1 suất có hạn mức đăng thêm bằng 0. Khi sửa số suất, tính hạn mức với các bài mở khác và số suất mới của bài đang sửa. Kiểm tra bên trong cùng thao tác ghi kể cả khi có hai yêu cầu đồng thời cho cùng một đội. Khi bài có đơn đầu tiên, khóa vai trò và số suất. Trưởng đội vẫn cập nhật nội dung của bài đang mở.
 3. **Nộp đơn.** Một ứng viên có tối đa một đơn cho mỗi bài trong toàn bộ lịch sử. Nếu có đơn, trả `APPLICATION_EXISTS` và ID để app mở lại đơn. Nếu đã có đội cùng cuộc thi, trả `ALREADY_IN_TEAM`. Nếu bài dừng tuyển, trả `POST_NOT_OPEN`. `viewer.applyBlockedReason` trên chi tiết bài dùng cùng thứ tự ưu tiên. Sau khi nộp, app có thể về Home hoặc dùng `GET /v1/me/applications` để mở danh sách đã gửi.
-4. **Xét đơn.** Đơn bắt đầu ở `PENDING`. Chủ đơn có thể chuyển sang `WITHDRAWN`. Trưởng đội có thể chuyển sang `REJECTED` hoặc `ACCEPTED`. Duyệt thành công cập nhật đơn, số suất, tư cách thành viên và các đơn bị ảnh hưởng trong một giao dịch. Backend kiểm tra lại quyền trưởng đội, trạng thái đơn, hạn tuyển, số suất, tổng số thành viên và tư cách của ứng viên.
+4. **Xét đơn.** Đơn bắt đầu ở `PENDING`. Chủ đơn có thể chuyển sang `WITHDRAWN`. Trưởng đội có thể từ chối đơn, hoặc chấp nhận khi cuộc thi đã xác minh. Duyệt thành công cập nhật đơn, số suất, tư cách thành viên và các đơn bị ảnh hưởng trong một giao dịch. Backend kiểm tra lại quyền trưởng đội, trạng thái đơn, xác minh cuộc thi, hạn tuyển, số suất, tổng số thành viên và tư cách của ứng viên.
 5. **Kết thúc đơn đang chờ.** Đóng bài, hết hạn hoặc lấp đủ suất chuyển các đơn đang chờ của bài sang `CLOSED` cùng lý do `POST_CLOSED`, `POST_EXPIRED` hoặc `POST_FILLED`. Nếu một người gia nhập đội bằng duyệt đơn hoặc tạo đội mới, các đơn khác còn chờ của người đó trong cùng cuộc thi đóng với `ALREADY_IN_TEAM`. Đơn đã ở trạng thái cuối giữ nguyên kết quả đã ghi. Khi hai thao tác cạnh tranh, yêu cầu đến sau đọc kết quả đã được xác nhận trước khi quyết định.
 6. **Hiệu lực của hạn tuyển.** Tại thời điểm server từ `closesAt` trở đi, bài đang mở có trạng thái hiệu lực `EXPIRED`. Kết quả đọc, kiểm tra suất, xét đơn và cấp link CV đều dùng trạng thái hiệu lực. Các đơn bị đóng vì hết hạn có `resolvedAt` bằng `closesAt`. Thông báo hết hạn được ghi một lần cho mỗi đơn khi trạng thái được xử lý.
 7. **Rời đội.** Thành viên thường có thể tự rời hoặc được trưởng đội loại khỏi đội. Thao tác làm giảm `confirmedMemberCount` và thu hồi quyền chat đội ngay sau khi hoàn tất. `slotsFilled` đếm số lượt duyệt theo lịch sử của bài. Suất trống trở lại `availableToPublish`, đội có thể đăng bài tuyển mới. App dùng `membershipId` để thao tác trên đúng lượt tham gia.
@@ -79,7 +93,7 @@ Lọc theo lĩnh vực và hình thức tham gia. `q` khớp chuỗi con trong c
 - Hai tài khoản có tối đa một yêu cầu `PENDING` hoặc một hội thoại 1–1 đã được chấp nhận. Lời mở đầu đi kèm yêu cầu. `ACCEPT` chuyển lời mở đầu vào lịch sử hội thoại đúng một lần. `IGNORE` đóng yêu cầu và người gửi có thể thử lại sau 24 giờ. `BLOCK` đóng yêu cầu và chặn yêu cầu trực tiếp mới theo cả hai chiều. Cả hai hành động trả `CLOSED`. Quyền chat đội dựa vào đội hình hiện tại.
 - Dùng `GET /v1/conversations/{conversationId}/messages` khi mở màn hình, định kỳ khi màn chat active và khi app trở lại foreground. Nạp thêm lịch sử bằng cursor. Gộp tin nhắn theo ID. Nếu lần tải trang đầu mới nhất chưa gặp mốc đã có, tải các trang tiếp theo đến khi gặp mốc hoặc hết lịch sử.
 - Trưởng đội nhận thông báo có đơn mới hoặc đơn bị rút. Ứng viên nhận kết quả duyệt, từ chối hoặc lý do đóng đơn khi mở đơn từ thông báo. Người nhận yêu cầu chat và người gửi yêu cầu được chấp nhận nhận thông báo tương ứng. Tin nhắn tạo thông báo cho người nhận đang có quyền đọc. Lời mở đầu đã có thông báo yêu cầu chat.
-- Mở thông báo bằng `target.kind` và `target.id`. Nhóm sự kiện đơn trỏ tới `APPLICATION`, yêu cầu chat mới trỏ tới `CHAT_REQUEST`, yêu cầu được chấp nhận và tin mới trỏ tới `CONVERSATION`. Lấy trạng thái hiện tại qua endpoint chi tiết. Nếu mất quyền, app bỏ dữ liệu chat lưu trong bộ nhớ và hiển thị trạng thái không còn truy cập được. Đánh dấu đã đọc độc lập với việc tài nguyên đích còn khả dụng.
+- Mở thông báo bằng `target.kind` và `target.id`. Nhóm sự kiện đơn trỏ tới `APPLICATION`, yêu cầu chat mới tới `CHAT_REQUEST`, yêu cầu được chấp nhận và tin mới tới `CONVERSATION`. Quyết định xác minh, từ chối hoặc gộp gửi thông báo cho trưởng đội của đội liên quan, trỏ tới `RECRUITMENT_POST` gần nhất của đội tại thời điểm xử lý. Ứng viên có đơn bị đóng nhận `APPLICATION_CLOSED` tới đơn và xem lý do ở đó. Lấy trạng thái hiện tại qua endpoint chi tiết. Nếu mất quyền, app bỏ dữ liệu chat lưu trong bộ nhớ và hiển thị trạng thái tương ứng. Đánh dấu đã đọc độc lập với khả năng truy cập tài nguyên đích.
 
 ## Mã lỗi và gửi lại khi mất mạng
 
@@ -100,11 +114,13 @@ Ví dụ lỗi `409` khi đội đã dùng hết hạn mức đăng thêm.
 
 | HTTP | `code` | Cách xử lý chính |
 | --- | --- | --- |
-| 400 | `INVALID_REQUEST`, `INVALID_CURSOR` | Kiểm tra thân request, ID đường dẫn và header. Cursor sai hoặc khác bộ lọc thì tải lại trang đầu. |
+| 400 | `INVALID_REQUEST`, `INVALID_CURSOR` | Kiểm tra thân request, ID đường dẫn và header. Cursor sai hoặc khác truy vấn thì tải lại trang đầu. |
 | 401 | `UNAUTHENTICATED` | Làm mới phiên Supabase một lần. Mở đăng nhập nếu phiên đã hết hiệu lực. |
 | 403 | `PROFILE_REQUIRED`, `FORBIDDEN` | Hoàn tất hồ sơ hoặc cập nhật lại trạng thái quyền đối với tài nguyên đang xem. |
 | 404 | `NOT_FOUND` | Tài nguyên thiếu hoặc ngoài quyền đọc. Ví dụ truy cập chat sau khi bị loại khỏi đội. |
 | 409 | `TEAM_CAPACITY_EXCEEDED`, `ALREADY_IN_TEAM`, `POST_FIELDS_LOCKED`, `POST_NOT_OPEN` | Tải lại bài hoặc đội để lấy hạn mức và trạng thái hiệu lực. |
+| 409 | `COMPETITION_ALREADY_EXISTS`, `COMPETITION_NOT_VERIFIED`, `COMPETITION_NOT_RECRUITABLE` | Chọn lại ID cuộc thi được trả về, chờ xác minh trước khi nhận thành viên hoặc mở lại trang quản lý để xem kết quả xác minh. |
+| 409 | `COMPETITION_REVIEW_RESOLVED`, `COMPETITION_MERGE_CONFLICT` | Tải lại đề xuất hoặc xác nhận đóng những bài thuộc đội xung đột. |
 | 409 | `APPLICATION_EXISTS`, `APPLICATION_NOT_PENDING`, `CV_NOT_CURRENT`, `CAPTAIN_CANNOT_LEAVE` | Mở đơn đã có, cập nhật trạng thái đơn hoặc chọn lại CV đang dùng. |
 | 409 | `CHAT_REQUEST_PENDING`, `CHAT_REQUEST_NOT_PENDING`, `DIRECT_CONVERSATION_EXISTS`, `CHAT_UNAVAILABLE` | Mở yêu cầu hay hội thoại có sẵn nếu API trả `resource`. Nếu yêu cầu đã có quyết định, tải lại kết quả. |
 | 409 | `IDEMPOTENCY_KEY_REUSED`, `REQUEST_IN_PROGRESS` | Giữ nguyên key và payload cho thao tác chưa biết kết quả. Tạo key mới cho hành động mới của người dùng. |
@@ -122,6 +138,12 @@ Rút đơn, đóng bài, xét đơn và xét yêu cầu chat nhận biết quy�
 
 | Thao tác | Kết quả cần quan sát |
 | --- | --- |
+| Home và Search mở cùng một cuộc thi đã xác minh | Cùng ID, mỗi chi tiết hiển thị đúng các bài còn tuyển. Search nhận từ khóa và giữ tab đang chọn. |
+| Đề xuất cuộc thi khi đăng bài lần đầu | Bài lên Search → Đội đang tuyển ngay. Cuộc thi chưa vào danh mục, tra trực tiếp ID qua endpoint danh mục trả `404`. |
+| Gửi đơn và chấp nhận khi cuộc thi đang chờ xác minh | Gửi đơn thành công. Chấp nhận trả `COMPETITION_NOT_VERIFIED`, đơn còn chờ và suất chưa lấp. |
+| Admin đổi tên hoặc URL và xác minh | ID cuộc thi giữ nguyên, dữ liệu mới hiển thị trên bài, đơn và danh mục. Sau đó có thể duyệt đơn. |
+| Admin gộp trùng có xung đột rồi xác nhận đóng | Lần đầu trả `409`. Lần xác nhận chuyển đội hợp lệ, chỉ đóng tuyển của đội xung đột và giữ lịch sử. |
+| Admin từ chối đề xuất vào lúc đang có đơn | Bài còn mở và đơn còn chờ đóng với đúng lý do. Trưởng đội và ứng viên liên quan thấy thông báo. Tài khoản thường gọi API admin nhận `403`. |
 | Gửi lại lần đăng đầu với cùng key sau lỗi mạng | Cùng ID bài, một đội, một tư cách trưởng đội, một chat đội. |
 | Đăng hoặc sửa đồng thời vào suất đăng cuối | Tổng suất mở cộng số thành viên luôn trong quy mô mục tiêu. Yêu cầu vượt trả `TEAM_CAPACITY_EXCEEDED`. |
 | Nộp lại sau khi rút đơn | `409 APPLICATION_EXISTS` với ID đơn đã rút. |
@@ -139,8 +161,8 @@ Rút đơn, đóng bài, xét đơn và xét yêu cầu chat nhận biết quy�
 Từ repo API, sau khi cài dependency bằng Node 24, chạy kiểm tra và sinh kiểu dữ liệu từ bản thiết kế.
 
 ```bash
-npm exec -- redocly lint openapi/mvp-v1.yaml
-npm exec -- openapi-typescript openapi/mvp-v1.yaml -o /tmp/multition-mvp-v1.d.ts
+npm run contracts:mvp:lint
+npm run contracts:mvp:generate
 ```
 
-Backend dùng method, path, operation ID, DTO và status code theo YAML. Khi endpoint được triển khai, đối chiếu response thực tế với contract rồi dùng quy trình `contracts:check` và `contracts:sync` của repo để cập nhật bản xuất từ NestJS cho mobile.
+Backend dùng method, path, operation ID, DTO và status code theo YAML. Mobile dùng `mvp-v1.d.ts` để bắt đầu với dữ liệu mô phỏng. Chạy `contracts:sync` để cập nhật cả bản kiểu MVP và bản kiểu từ NestJS sang mobile. Đối chiếu response thực tế sau khi hiện thực từng endpoint.
