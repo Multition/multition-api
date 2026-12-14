@@ -4,4 +4,6 @@ Codex đã đề xuất kiến trúc NestJS và tạo bản đầu của scaffol
 
 Trong đợt bàn giao Assignment 3, Codex soạn phần cập nhật Home, Search và xác minh cuộc thi trong `openapi/mvp-v1.yaml`, `openapi/MVP-CONTRACT.md` và lệnh sinh/đồng bộ types. Nghiệp vụ dựa trên quyết định của nhóm và prototype Figma. Bảo Anh phụ trách duyệt contract và xác nhận bằng kiểm tra OpenAPI, TypeScript và response thực tế theo từng luồng.
 
+Codex hỗ trợ viết `src/auth/` để xác minh JWT bằng JWKS, ánh xạ quyền quản trị theo cấu hình và trả lỗi theo hợp đồng MVP. `test/auth.test.ts` kiểm tra guard qua HTTP bằng khóa test. Bảo Anh phụ trách review, cấu hình project Supabase và xác nhận lại với phiên Google thật khi tích hợp module hồ sơ.
+
 Nhóm đã chọn hướng NestJS và modular monolith. Người phụ trách cần ghi phần đã tự thực hiện, cách xác minh và mức đóng góp cuối cùng theo mục 5 của Assignment 3 sau khi review PR. Kết quả chạy tự động đính kèm tại PR là minh chứng kỹ thuật.
