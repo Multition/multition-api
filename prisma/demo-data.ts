@@ -101,6 +101,55 @@ export const DEMO_IDS = {
     binhPortfolio: id('f1', 3),
     ngocAchievement: id('f1', 4),
   },
+  /** Chat đội: một hội thoại cho mỗi đội (ca…001–007). Chat 1–1 bắt đầu từ ca…011. */
+  conversations: {
+    novaTeam: id('ca', 1),
+    orbitTeam: id('ca', 2),
+    laXanhTeam: id('ca', 3),
+    saoMaiTeam: id('ca', 4),
+    bitwiseTeam: id('ca', 5),
+    gieoTeam: id('ca', 6),
+    domDomTeam: id('ca', 7),
+    linhBinhDirect: id('ca', 11),
+  },
+  chatRequests: {
+    /** Đang chờ, kèm bài Orbit làm ngữ cảnh. */
+    haToAnPending: id('cb', 1),
+    /** Đã chấp nhận: mở chat 1–1 linhBinhDirect, lời mở đầu được chép một lần. */
+    linhToBinhAccepted: id('cb', 2),
+    /** IGNORE: Sơn được gửi lại Giang sau 24 giờ từ decidedAt. */
+    sonToGiangIgnored: id('cb', 3),
+    /** BLOCK: chặn yêu cầu mới giữa Minh và Phương theo cả hai chiều. */
+    minhToPhuongBlocked: id('cb', 4),
+  },
+  messages: {
+    novaBinhKickoff: id('cc', 1),
+    novaChiBackend: id('cc', 2),
+    novaDungData: id('cc', 3),
+    /** Đạt gửi trước khi rời Bitwise: tin vẫn còn, Đạt không còn quyền đọc. */
+    bitwiseDatLeaving: id('cc', 4),
+    bitwiseNgocThanks: id('cc', 5),
+    /** Bản sao lời mở đầu của linhToBinhAccepted. */
+    linhBinhOpening: id('cc', 6),
+    linhBinhReply: id('cc', 7),
+  },
+  notifications: {
+    binhAnSubmitted: id('ce', 1),
+    binhGiangSubmitted: id('ce', 2),
+    chiAccepted: id('ce', 3),
+    datRejected: id('ce', 4),
+    giangClosed: id('ce', 5),
+    phuongAnWithdrew: id('ce', 6),
+    minhCompetitionRejected: id('ce', 7),
+    anChatRequest: id('ce', 8),
+    binhChatRequest: id('ce', 9),
+    linhChatAccepted: id('ce', 10),
+    linhMessage: id('ce', 11),
+    binhNovaMessage: id('ce', 12),
+    dungNovaMessage: id('ce', 13),
+    giangChatRequest: id('ce', 14),
+    phuongChatRequest: id('ce', 15),
+  },
 } as const;
 
 const U = DEMO_IDS.users;
@@ -688,4 +737,148 @@ export const demoMemberships: Prisma.TeamMembershipUncheckedCreateInput[] = [
   },
   { id: M.gieoPhuongCaptain, teamId: T.gieo, competitionId: C.hultPrize, userId: U.phuong, role: 'CAPTAIN', joinedAt: at('2026-11-20T02:00:00Z') },
   { id: M.domDomSonCaptain, teamId: T.domDom, competitionId: C.spaceApps, userId: U.son, role: 'CAPTAIN', joinedAt: at('2026-11-05T02:00:00Z') },
+];
+
+// ───────────── Chat và thông báo ─────────────
+
+const CONV = DEMO_IDS.conversations;
+const CR = DEMO_IDS.chatRequests;
+const MSG = DEMO_IDS.messages;
+const N = DEMO_IDS.notifications;
+
+const linhOpening = 'Chào anh Bình, em muốn hỏi kinh nghiệm chuẩn bị Imagine Cup cho đội mới.';
+
+export const demoChatRequests: Prisma.ChatRequestUncheckedCreateInput[] = [
+  {
+    id: CR.haToAnPending,
+    senderId: U.ha,
+    recipientId: U.an,
+    recruitmentPostId: P.orbitDesignerOpen,
+    openingText: 'Chào An, Orbit đang tìm UI/UX designer. Bạn có muốn trao đổi thêm không?',
+    createdAt: at('2026-12-12T03:00:00Z'),
+  },
+  {
+    id: CR.linhToBinhAccepted,
+    senderId: U.linh,
+    recipientId: U.binh,
+    openingText: linhOpening,
+    decision: 'ACCEPT',
+    createdAt: at('2026-12-09T08:00:00Z'),
+    decidedAt: at('2026-12-10T02:00:00Z'),
+  },
+  {
+    id: CR.sonToGiangIgnored,
+    senderId: U.son,
+    recipientId: U.giang,
+    recruitmentPostId: P.domDomDataExpired,
+    openingText: 'Chào Giang, Đom Đóm cần người phân tích dữ liệu vệ tinh.',
+    decision: 'IGNORE',
+    createdAt: at('2026-11-25T02:00:00Z'),
+    decidedAt: at('2026-11-26T02:00:00Z'),
+  },
+  {
+    id: CR.minhToPhuongBlocked,
+    senderId: U.minh,
+    recipientId: U.phuong,
+    openingText: 'Chào Phương, mình muốn mời bạn sang Sao Mai.',
+    decision: 'BLOCK',
+    createdAt: at('2026-11-23T02:00:00Z'),
+    decidedAt: at('2026-11-23T05:00:00Z'),
+  },
+];
+
+/** Chat đội tạo cùng lúc với đội; chat 1–1 tạo khi yêu cầu được chấp nhận. */
+const teamConversationIds: Record<string, string> = {
+  [T.nova]: CONV.novaTeam,
+  [T.orbit]: CONV.orbitTeam,
+  [T.laXanh]: CONV.laXanhTeam,
+  [T.saoMai]: CONV.saoMaiTeam,
+  [T.bitwise]: CONV.bitwiseTeam,
+  [T.gieo]: CONV.gieoTeam,
+  [T.domDom]: CONV.domDomTeam,
+};
+
+export const demoTeamConversations = demoTeams.map((team) => {
+  const conversationId = teamConversationIds[team.id!];
+  if (!conversationId) throw new Error(`Demo team ${team.id} has no team conversation ID`);
+  return { conversationId, teamId: team.id!, createdAt: team.createdAt as Date };
+});
+
+export const demoDirectConversations = [
+  { conversationId: CONV.linhBinhDirect, requestId: CR.linhToBinhAccepted, createdAt: at('2026-12-10T02:00:00Z') },
+];
+
+export const demoMessages: Prisma.MessageUncheckedCreateInput[] = [
+  {
+    id: MSG.novaBinhKickoff,
+    conversationId: CONV.novaTeam,
+    senderId: U.binh,
+    text: 'Chào cả nhóm! Hạn nộp vòng một là cuối tháng 1, tuần này mình chốt ý tưởng nhé.',
+    createdAt: at('2026-11-07T02:00:00Z'),
+  },
+  {
+    id: MSG.novaChiBackend,
+    conversationId: CONV.novaTeam,
+    senderId: U.chi,
+    text: 'Mình nhận phần backend API.',
+    createdAt: at('2026-11-07T02:05:00Z'),
+  },
+  {
+    id: MSG.novaDungData,
+    conversationId: CONV.novaTeam,
+    senderId: U.dung,
+    text: 'Mình làm phần dữ liệu và báo cáo.',
+    createdAt: at('2026-11-07T02:10:00Z'),
+  },
+  {
+    id: MSG.bitwiseDatLeaving,
+    conversationId: CONV.bitwiseTeam,
+    senderId: U.dat,
+    text: 'Mình xin rời đội vì trùng lịch thi, xin lỗi cả nhóm.',
+    createdAt: at('2026-11-30T10:00:00Z'),
+  },
+  {
+    id: MSG.bitwiseNgocThanks,
+    conversationId: CONV.bitwiseTeam,
+    senderId: U.ngoc,
+    text: 'Cảm ơn Đạt, chúc bạn thi tốt. Đội sẽ đăng bài tuyển thêm.',
+    createdAt: at('2026-12-01T03:00:00Z'),
+  },
+  {
+    id: MSG.linhBinhOpening,
+    conversationId: CONV.linhBinhDirect,
+    senderId: U.linh,
+    text: linhOpening,
+    openingRequestId: CR.linhToBinhAccepted,
+    createdAt: at('2026-12-10T02:00:00Z'),
+  },
+  {
+    id: MSG.linhBinhReply,
+    conversationId: CONV.linhBinhDirect,
+    senderId: U.binh,
+    text: 'Chào Linh, anh sẵn sàng chia sẻ. Em gửi trước các câu hỏi nhé.',
+    createdAt: at('2026-12-10T02:05:00Z'),
+  },
+];
+
+const read = (iso: string) => ({ readAt: at(iso) });
+
+export const demoNotifications: Prisma.NotificationUncheckedCreateInput[] = [
+  { id: N.binhAnSubmitted, recipientId: U.binh, actorId: U.an, type: 'APPLICATION_SUBMITTED', applicationId: A.anToNovaMobilePending, createdAt: at('2026-12-04T02:00:00Z') },
+  { id: N.binhGiangSubmitted, recipientId: U.binh, actorId: U.giang, type: 'APPLICATION_SUBMITTED', applicationId: A.giangToNovaMobilePending, createdAt: at('2026-12-05T02:00:00Z'), ...read('2026-12-05T03:00:00Z') },
+  { id: N.chiAccepted, recipientId: U.chi, actorId: U.binh, type: 'APPLICATION_ACCEPTED', applicationId: A.chiToNovaBackendAccepted, createdAt: at('2026-11-04T02:00:00Z'), ...read('2026-11-04T04:00:00Z') },
+  { id: N.datRejected, recipientId: U.dat, actorId: U.binh, type: 'APPLICATION_REJECTED', applicationId: A.datToNovaBackendRejected, createdAt: at('2026-11-05T02:00:00Z'), ...read('2026-11-05T06:00:00Z') },
+  /** Hệ thống đóng đơn khi cuộc thi bị từ chối: không có tác nhân. */
+  { id: N.giangClosed, recipientId: U.giang, type: 'APPLICATION_CLOSED', applicationId: A.giangToSaoMaiClosed, createdAt: at('2026-11-20T08:00:00Z') },
+  { id: N.phuongAnWithdrew, recipientId: U.phuong, actorId: U.an, type: 'APPLICATION_WITHDRAWN', applicationId: A.anToGieoWithdrawn, createdAt: at('2026-11-22T02:00:00Z') },
+  /** Trỏ tới bài gần nhất của đội Sao Mai tại thời điểm từ chối. */
+  { id: N.minhCompetitionRejected, recipientId: U.minh, type: 'COMPETITION_REJECTED', recruitmentPostId: P.saoMaiWebClosed, createdAt: at('2026-11-20T08:00:00Z') },
+  { id: N.anChatRequest, recipientId: U.an, actorId: U.ha, type: 'CHAT_REQUEST_RECEIVED', chatRequestId: CR.haToAnPending, createdAt: at('2026-12-12T03:00:00Z') },
+  { id: N.binhChatRequest, recipientId: U.binh, actorId: U.linh, type: 'CHAT_REQUEST_RECEIVED', chatRequestId: CR.linhToBinhAccepted, createdAt: at('2026-12-09T08:00:00Z'), ...read('2026-12-10T01:55:00Z') },
+  { id: N.linhChatAccepted, recipientId: U.linh, actorId: U.binh, type: 'CHAT_REQUEST_ACCEPTED', chatRequestId: CR.linhToBinhAccepted, createdAt: at('2026-12-10T02:00:00Z'), ...read('2026-12-10T02:30:00Z') },
+  { id: N.linhMessage, recipientId: U.linh, actorId: U.binh, type: 'MESSAGE_RECEIVED', messageId: MSG.linhBinhReply, createdAt: at('2026-12-10T02:05:00Z') },
+  { id: N.binhNovaMessage, recipientId: U.binh, actorId: U.chi, type: 'MESSAGE_RECEIVED', messageId: MSG.novaChiBackend, createdAt: at('2026-11-07T02:05:00Z'), ...read('2026-11-07T02:06:00Z') },
+  { id: N.dungNovaMessage, recipientId: U.dung, actorId: U.chi, type: 'MESSAGE_RECEIVED', messageId: MSG.novaChiBackend, createdAt: at('2026-11-07T02:05:00Z') },
+  { id: N.giangChatRequest, recipientId: U.giang, actorId: U.son, type: 'CHAT_REQUEST_RECEIVED', chatRequestId: CR.sonToGiangIgnored, createdAt: at('2026-11-25T02:00:00Z'), ...read('2026-11-26T02:00:00Z') },
+  { id: N.phuongChatRequest, recipientId: U.phuong, actorId: U.minh, type: 'CHAT_REQUEST_RECEIVED', chatRequestId: CR.minhToPhuongBlocked, createdAt: at('2026-11-23T02:00:00Z'), ...read('2026-11-23T05:00:00Z') },
 ];

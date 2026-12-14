@@ -13,7 +13,8 @@ datasource db {
 // Bảng và cột dùng snake_case trong DB, camelCase trong Prisma Client.
 //
 // Prisma không mô tả được CHECK, partial unique index và hàm SQL. Các ràng buộc đó
-// được viết tay trong migration `*_discovery_schema/migration.sql` (mục "Ràng buộc viết tay").
+// được viết tay trong mục "Ràng buộc viết tay" của từng migration:
+// `*_discovery_schema` (hồ sơ, cuộc thi, đội, bài, đơn) và `*_chat_notifications` (chat, thông báo, idempotency).
 // Khi thay đổi bảng có ràng buộc viết tay, xem lại mục đó trong migration mới.
 
 // ───────────── Enum ─────────────
@@ -101,6 +102,49 @@ enum ApplicationClosedReason {
   @@map("application_closed_reason")
 }
 
+/// Quyết định của người nhận. `NULL` là đang chờ. API trả `ACCEPTED` cho `ACCEPT`, `CLOSED` cho `IGNORE` và `BLOCK`.
+enum ChatRequestDecision {
+  ACCEPT
+  IGNORE
+  BLOCK
+
+  @@map("chat_request_decision")
+}
+
+enum ConversationKind {
+  DIRECT
+  TEAM
+
+  @@map("conversation_kind")
+}
+
+enum NotificationType {
+  APPLICATION_SUBMITTED
+  APPLICATION_ACCEPTED
+  APPLICATION_REJECTED
+  APPLICATION_WITHDRAWN
+  APPLICATION_CLOSED
+  COMPETITION_VERIFIED
+  COMPETITION_REJECTED
+  COMPETITION_MERGED
+  CHAT_REQUEST_RECEIVED
+  CHAT_REQUEST_ACCEPTED
+  MESSAGE_RECEIVED
+
+  @@map("notification_type")
+}
+
+/// Loại tài nguyên mà một thao tác có `Idempotency-Key` đã tạo.
+enum IdempotencyResultKind {
+  CV_DOCUMENT
+  RECRUITMENT_POST
+  APPLICATION
+  CHAT_REQUEST
+  MESSAGE
+
+  @@map("idempotency_result_kind")
+}
+
 // ───────────── Hồ sơ và CV ─────────────
 
 /// `userId` là `sub` đã xác minh của Supabase Auth. Hồ sơ tạo khi hoàn tất onboarding.
@@ -125,6 +169,12 @@ model UserProfile {
   cvDocuments  CvDocument[]
   memberships  TeamMembership[]
   applications Application[]
+
+  sentChatRequests     ChatRequest[]  @relation("ChatRequestSender")
+  receivedChatRequests ChatRequest[]  @relation("ChatRequestRecipient")
+  messages             Message[]
+  notifications        Notification[] @relation("NotificationRecipient")
+  actedNotifications   Notification[] @relation("NotificationActor")
 
   @@map("user_profile")
 }
@@ -212,9 +262,9 @@ model Competition {
   createdAt               DateTime                      @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt               DateTime                      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  mergedInto   Competition?  @relation("CompetitionMerge", fields: [mergedIntoCompetitionId], references: [id], onDelete: NoAction)
+  mergedInto    Competition?  @relation("CompetitionMerge", fields: [mergedIntoCompetitionId], references: [id], onDelete: NoAction)
   mergedSources Competition[] @relation("CompetitionMerge")
-  teams        Team[]
+  teams         Team[]
 
   @@index([verificationStatus, featured, category])
   @@index([mergedIntoCompetitionId])
@@ -230,9 +280,10 @@ model Team {
   targetTeamSize Int      @map("target_team_size") @db.SmallInt
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  competition Competition       @relation(fields: [competitionId], references: [id], onDelete: NoAction)
-  memberships TeamMembership[]
-  posts       RecruitmentPost[]
+  competition  Competition       @relation(fields: [competitionId], references: [id], onDelete: NoAction)
+  memberships  TeamMembership[]
+  posts        RecruitmentPost[]
+  conversation TeamConversation?
 
   @@unique([id, competitionId])
   @@index([competitionId])
@@ -284,6 +335,8 @@ model RecruitmentPost {
   team           Team                   @relation(fields: [teamId], references: [id], onDelete: Cascade)
   requiredSkills RecruitmentPostSkill[]
   applications   Application[]
+  chatRequests   ChatRequest[]
+  notifications  Notification[]
 
   @@index([teamId, createdAt])
   @@index([status, closesAt])
@@ -317,13 +370,153 @@ model Application {
   createdAt    DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
   resolvedAt   DateTime?                @map("resolved_at") @db.Timestamptz(3)
 
-  post       RecruitmentPost @relation(fields: [postId], references: [id], onDelete: Cascade)
-  applicant  UserProfile     @relation(fields: [applicantId], references: [userId], onDelete: NoAction)
-  cv         CvDocument?     @relation(fields: [cvId, applicantId], references: [id, userId], onDelete: NoAction)
-  membership TeamMembership?
+  post          RecruitmentPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  applicant     UserProfile     @relation(fields: [applicantId], references: [userId], onDelete: NoAction)
+  cv            CvDocument?     @relation(fields: [cvId, applicantId], references: [id, userId], onDelete: NoAction)
+  membership    TeamMembership?
+  notifications Notification[]
 
   @@unique([postId, applicantId])
   @@index([applicantId, status])
   @@index([postId, status])
   @@map("application")
+}
+
+// ───────────── Yêu cầu chat, hội thoại và tin nhắn ─────────────
+
+/// Yêu cầu trò chuyện 1–1, có thể kèm bài tuyển làm ngữ cảnh. `decision` NULL là đang chờ.
+/// Partial unique theo cặp không thứ tự (LEAST, GREATEST): mỗi cặp hồ sơ có tối đa một yêu cầu
+/// chưa bị `IGNORE`, tức một yêu cầu đang chờ, một yêu cầu đã chấp nhận hoặc một lần chặn.
+/// Sau `IGNORE`, người gửi được gửi lại sau 24 giờ tính từ `decidedAt` (kiểm tra trong service).
+model ChatRequest {
+  id                String               @id @default(dbgenerated("gen_random_uuid()")) @map("request_id") @db.Uuid
+  senderId          String               @map("sender_id") @db.Uuid
+  recipientId       String               @map("recipient_id") @db.Uuid
+  recruitmentPostId String?              @map("recruitment_post_id") @db.Uuid
+  openingText       String               @map("opening_text") @db.VarChar(2000)
+  decision          ChatRequestDecision?
+  createdAt         DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  decidedAt         DateTime?            @map("decided_at") @db.Timestamptz(3)
+
+  sender             UserProfile         @relation("ChatRequestSender", fields: [senderId], references: [userId], onDelete: NoAction)
+  recipient          UserProfile         @relation("ChatRequestRecipient", fields: [recipientId], references: [userId], onDelete: NoAction)
+  recruitmentPost    RecruitmentPost?    @relation(fields: [recruitmentPostId], references: [id], onDelete: SetNull)
+  directConversation DirectConversation?
+  openingMessage     Message?
+  notifications      Notification[]
+
+  @@index([senderId, recipientId, decidedAt])
+  @@index([recipientId, createdAt])
+  @@map("chat_request")
+}
+
+/// Supertype của chuyên biệt hóa toàn phần, rời nhau: mỗi hội thoại thuộc đúng một subtype theo `kind`.
+/// Subtype mang cột `kind` cố định và FK ghép `(conversationId, kind)`, nên hội thoại `TEAM`
+/// không thể nằm trong `direct_conversation` và ngược lại.
+model Conversation {
+  id        String           @id @default(dbgenerated("gen_random_uuid()")) @map("conversation_id") @db.Uuid
+  kind      ConversationKind
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  team     TeamConversation?
+  direct   DirectConversation?
+  messages Message[]
+
+  @@unique([id, kind])
+  @@map("conversation")
+}
+
+/// Mỗi đội có đúng một chat đội, tạo cùng giao dịch tạo đội. Quyền đọc/gửi theo membership đang hiệu lực.
+model TeamConversation {
+  conversationId String           @id @map("conversation_id") @db.Uuid
+  kind           ConversationKind @default(TEAM)
+  teamId         String           @unique @map("team_id") @db.Uuid
+
+  conversation Conversation @relation(fields: [conversationId, kind], references: [id, kind], onDelete: Cascade)
+  team         Team         @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, kind])
+  @@map("team_conversation")
+}
+
+/// Hội thoại 1–1 mở từ đúng một yêu cầu đã chấp nhận. Hai người tham gia là người gửi và người nhận yêu cầu.
+model DirectConversation {
+  conversationId String           @id @map("conversation_id") @db.Uuid
+  kind           ConversationKind @default(DIRECT)
+  requestId      String           @unique @map("request_id") @db.Uuid
+
+  conversation Conversation @relation(fields: [conversationId, kind], references: [id, kind], onDelete: Cascade)
+  request      ChatRequest  @relation(fields: [requestId], references: [id], onDelete: NoAction)
+
+  @@unique([conversationId, kind])
+  @@map("direct_conversation")
+}
+
+/// Tin nhắn văn bản. Tin cũ được giữ khi người gửi rời đội.
+/// `openingRequestId` đánh dấu bản sao lời mở đầu; unique nên `ACCEPT` chỉ chép lời mở đầu đúng một lần.
+model Message {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @map("message_id") @db.Uuid
+  conversationId   String   @map("conversation_id") @db.Uuid
+  senderId         String   @map("sender_id") @db.Uuid
+  text             String   @db.VarChar(2000)
+  openingRequestId String?  @unique @map("opening_request_id") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  conversation   Conversation   @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender         UserProfile    @relation(fields: [senderId], references: [userId], onDelete: NoAction)
+  openingRequest ChatRequest?   @relation(fields: [openingRequestId], references: [id], onDelete: NoAction)
+  notifications  Notification[]
+
+  @@index([conversationId, createdAt(sort: Desc), id(sort: Desc)])
+  @@map("message")
+}
+
+// ───────────── Thông báo và chống lặp ─────────────
+
+/// Mỗi thông báo có một người nhận, tác nhân có thể trống (hệ thống) và đúng một nguồn khớp `type` (CHECK):
+/// đơn cho `APPLICATION_*`, yêu cầu chat cho `CHAT_REQUEST_*`, tin nhắn cho `MESSAGE_RECEIVED`,
+/// bài tuyển gần nhất của đội cho `COMPETITION_*`.
+/// Unique `NULLS NOT DISTINCT` theo người nhận + loại + nguồn: ghi lặp cùng sự kiện không tạo bản thứ hai.
+model Notification {
+  id                String           @id @default(dbgenerated("gen_random_uuid()")) @map("notification_id") @db.Uuid
+  recipientId       String           @map("recipient_id") @db.Uuid
+  actorId           String?          @map("actor_id") @db.Uuid
+  type              NotificationType
+  applicationId     String?          @map("application_id") @db.Uuid
+  chatRequestId     String?          @map("chat_request_id") @db.Uuid
+  messageId         String?          @map("message_id") @db.Uuid
+  recruitmentPostId String?          @map("recruitment_post_id") @db.Uuid
+  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  readAt            DateTime?        @map("read_at") @db.Timestamptz(3)
+
+  recipient       UserProfile      @relation("NotificationRecipient", fields: [recipientId], references: [userId], onDelete: Cascade)
+  actor           UserProfile?     @relation("NotificationActor", fields: [actorId], references: [userId], onDelete: SetNull)
+  application     Application?     @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  chatRequest     ChatRequest?     @relation(fields: [chatRequestId], references: [id], onDelete: Cascade)
+  message         Message?         @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  recruitmentPost RecruitmentPost? @relation(fields: [recruitmentPostId], references: [id], onDelete: Cascade)
+
+  /// Migration tạo index này với NULLS NOT DISTINCT (Prisma chưa biểu diễn được tùy chọn đó).
+  @@unique([recipientId, type, applicationId, chatRequestId, messageId, recruitmentPostId], map: "notification_one_per_event")
+  @@index([recipientId, createdAt(sort: Desc), id(sort: Desc)])
+  @@map("notification")
+}
+
+/// Bảng kỹ thuật cho `Idempotency-Key` (MVP-CONTRACT, mục retry). Ghi cùng giao dịch với thao tác thành công
+/// và giữ ít nhất 24 giờ. `userId` là `sub` của người gọi; không đặt FK để không phụ thuộc hồ sơ.
+/// Request trùng đang chạy chờ khóa của khóa chính rồi nhận `23505` sau khi request đầu commit.
+model IdempotencyRecord {
+  userId      String                @map("user_id") @db.Uuid
+  method      String                @db.VarChar(10)
+  requestPath String                @map("request_path") @db.VarChar(512)
+  key         String                @map("idempotency_key") @db.Uuid
+  requestHash String                @map("request_hash") @db.VarChar(128)
+  resultKind  IdempotencyResultKind @map("result_kind")
+  resultId    String                @map("result_id") @db.Uuid
+  createdAt   DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt   DateTime              @map("expires_at") @db.Timestamptz(3)
+
+  @@id([userId, method, requestPath, key])
+  @@index([expiresAt])
+  @@map("idempotency_record")
 }

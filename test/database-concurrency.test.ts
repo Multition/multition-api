@@ -117,6 +117,8 @@ describe.runIf(Boolean(url))('concurrent transactions', () => {
     await b.query('ROLLBACK');
     await db.query(`DELETE FROM team_membership WHERE membership_id::text LIKE '99999999-%'`);
     await db.query(`DELETE FROM recruitment_post WHERE post_id = $1`, [TEMP_POST]);
+    await db.query(`DELETE FROM chat_request WHERE request_id::text LIKE '99999999-%'`);
+    await db.query(`DELETE FROM idempotency_record WHERE idempotency_key::text LIKE '99999999-%'`);
   });
 
   afterAll(async () => {
@@ -199,5 +201,42 @@ describe.runIf(Boolean(url))('concurrent transactions', () => {
     await a.query('COMMIT');
     // B chờ index unique một phần của A, rồi thất bại khi A commit. API đóng đơn Orbit với ALREADY_IN_TEAM.
     expect(await second).toBe('23505');
+  });
+
+  it('keeps one pending chat request when two users send to each other at once (23505)', async () => {
+    // Khánh và Sơn chưa có yêu cầu nào. Hai người bấm gửi cùng lúc theo hai chiều.
+    const send = (requestId: string, sender: string, recipient: string) =>
+      `INSERT INTO chat_request (request_id, sender_id, recipient_id, opening_text)
+       VALUES ('${requestId}', '${sender}', '${recipient}', 'Chào bạn')`;
+
+    await a.query('BEGIN');
+    await a.query(send(uuid(30), ID.users.khanh, ID.users.son));
+
+    await b.query('BEGIN');
+    const second = settle(b.query(send(uuid(31), ID.users.son, ID.users.khanh)));
+    await waitUntilBlocked(bPid);
+
+    await a.query('COMMIT');
+    // API trả CHAT_REQUEST_PENDING kèm ID yêu cầu đang chờ của cặp.
+    expect(await second).toBe('23505');
+  });
+
+  it('stores one idempotency record when a message is retried during the first request (23505)', async () => {
+    // Gửi lại cùng Idempotency-Key trong khi request đầu chưa commit: request sau chờ khóa chính,
+    // rồi nhận 23505 và trả lại tin nhắn đã tạo (200) thay vì tạo tin thứ hai.
+    const remember = `INSERT INTO idempotency_record
+        (user_id, method, request_path, idempotency_key, request_hash, result_kind, result_id, expires_at)
+      VALUES ('${ID.users.chi}', 'POST', '/v1/conversations/${ID.conversations.novaTeam}/messages', '${uuid(40)}',
+              'sha256:retry', 'MESSAGE', '${uuid(41)}', now() + interval '24 hours')`;
+
+    await a.query('BEGIN');
+    await a.query(remember);
+
+    await b.query('BEGIN');
+    const retry = settle(b.query(remember));
+    await waitUntilBlocked(bPid);
+
+    await a.query('COMMIT');
+    expect(await retry).toBe('23505');
   });
 });
