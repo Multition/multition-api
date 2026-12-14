@@ -18,6 +18,14 @@ flock -w 30 9
 test -r /etc/multition/api.env
 test -r /etc/multition/migrate.env
 
+current_image=$(docker container inspect --format '{{.Config.Image}}' "$current" 2>/dev/null || true)
+if [[ "$current_image" == "$runtime_image" ]]; then
+  bash "$script_dir/check-api.sh" 'http://127.0.0.1:4000' "$revision"
+  bash "$script_dir/check-api.sh" "$public_url" "$revision"
+  echo "Release $revision is already running and passed checks."
+  exit 0
+fi
+
 docker_config=$(mktemp -d)
 export DOCKER_CONFIG="$docker_config"
 swapping=false
