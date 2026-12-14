@@ -26,6 +26,13 @@ npm run dev
 | `http://localhost:4000/ready` | Kiểm tra API kết nối được với PostgreSQL |
 | `http://localhost:4000/api-docs` | Swagger UI của API đang chạy |
 
+## Xác thực Supabase
+
+- Đặt `SUPABASE_URL` là URL HTTPS của project. NestJS lấy khóa công khai tại `/auth/v1/.well-known/jwks.json` và kiểm tra chữ ký `ES256` hoặc `RS256`, issuer, audience `authenticated`, thời hạn và subject. [Supabase signing keys](https://supabase.com/docs/guides/auth/signing-keys)
+- `ADMIN_USER_IDS` nhận danh sách UUID `sub` phân tách bằng dấu phẩy. Để trống nếu môi trường chưa có người quản trị.
+- Module chứa endpoint cần đăng nhập import `AuthModule`, đặt `@UseGuards(SupabaseAuthGuard)` và đọc `req.auth` từ `AuthenticatedRequest`. Controller quản trị kiểm tra `req.auth.canModerateCompetitions`; các quyền còn lại do service nghiệp vụ quyết định.
+- `test/auth.test.ts` gọi guard qua HTTP với JWKS và token ký cho test. Thêm `GET /v1/me` trong module hồ sơ khi Prisma có dữ liệu profile và metadata CV theo hợp đồng MVP.
+
 ## Schema, OpenAPI và kiểm thử
 
 - [Hợp đồng API MVP v1](openapi/MVP-CONTRACT.md) ghi các endpoint, quyền và ca nghiệm thu theo nghiệp vụ đã chốt. [OpenAPI YAML của MVP](openapi/mvp-v1.yaml)
