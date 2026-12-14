@@ -25,6 +25,8 @@ Seed từ chối chạy khi `NODE_ENV=production`, trừ khi đặt `SEED_DEMO=t
 
 ## Bảng và ràng buộc
 
+Các cột thêm khi ánh xạ EERD và vài trường chưa khớp OpenAPI được ghi trong [EERD-CHANGES.md](EERD-CHANGES.md).
+
 `schema.prisma` có 11 bảng của EERD cho hồ sơ, CV, cuộc thi, đội, membership, bài tuyển và đơn. Tên bảng và cột trong DB dùng `snake_case`, còn Prisma Client dùng `camelCase`. Chat, hội thoại, tin nhắn, thông báo và `IdempotencyRecord` thuộc issue tiếp theo.
 
 Prisma không mô tả được CHECK, partial unique index và hàm SQL, nên các phần này viết tay ở cuối `migrations/*_discovery_schema/migration.sql`. `npm run db:drift` xác nhận Prisma không đòi xóa chúng.

@@ -21,7 +21,7 @@ npm run db:seed
 npm run dev
 ```
 
-Cách dựng DB trống, bảng ràng buộc và ID demo nằm ở [prisma/SEED.md](prisma/SEED.md).
+Cách dựng DB trống, bảng ràng buộc và ID demo nằm ở [prisma/SEED.md](prisma/SEED.md). Các chỗ schema khác EERD và chưa khớp OpenAPI nằm ở [prisma/EERD-CHANGES.md](prisma/EERD-CHANGES.md).
 
 | URL local | Vai trò |
 | --- | --- |
