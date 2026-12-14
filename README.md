@@ -42,11 +42,13 @@ npm run dev
 - Trần Nguyễn Kim Hoàng phụ trách module hồ sơ/CV, cuộc thi và admin, tuyển đội/ứng tuyển. Trương Hữu Quốc phụ trách Prisma, migrations, seed, chat và thông báo. Trần Nhật Bảo Anh phụ trách OpenAPI, nền tảng OAuth và tích hợp. [Phân công Assignment 3](https://github.com/Multition/multition-docs/blob/main/development/assignment-3-handoff.md)
 - Chạy `npm run typecheck`, `npm test` và `npm run build`. Đặt `DATABASE_URL` trỏ vào database test để chạy kiểm tra readiness. CI tự cấp một PostgreSQL test riêng.
 
-## Kế hoạch cloud
+## Phát hành API
 
-- Chạy Docker trên AWS EC2. CI kiểm tra API, ECR lưu image và AWS Systems Manager thực hiện deploy khi hạ tầng sẵn sàng.
+- GitHub Actions kiểm tra contract, test và build trước khi chạy thử runtime và migration image với PostgreSQL. Khi đã cấu hình hạ tầng phát hành, job deploy đẩy hai image đã kiểm chứng lên ECR và gọi AWS Systems Manager để triển khai lên EC2.
 - Supabase Auth cấp token sau khi đăng nhập Google. NestJS xác thực token trước khi cấp quyền nghiệp vụ.
 - Database cloud dùng Supabase PostgreSQL. Prisma chạy migration khi phát hành, sau đó kiểm tra `/ready`.
 - CV lưu ở Cloudflare R2 private. API kiểm tra quyền theo đơn ứng tuyển và cấp link tải có thời hạn. Thông tin kết nối DB và quyền truy cập R2 nằm trong cấu hình backend.
 
-[Kiến trúc và kế hoạch phát hành Assignment 3](https://github.com/Multition/multition-docs/blob/main/architecture/assignment-3.md)
+Health và readiness trả `X-Multition-Revision` để xác nhận bản đang chạy. API gắn `X-Request-ID` vào phản hồi để đối chiếu với `req.id` trong log Pino.
+
+[Kiến trúc Assignment 3](https://github.com/Multition/multition-docs/blob/main/architecture/assignment-3.md) · [Hạ tầng triển khai](https://github.com/Multition/multition-infra)

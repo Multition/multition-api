@@ -1,4 +1,4 @@
-import { Controller, Get, Inject, ServiceUnavailableException } from '@nestjs/common';
+import { Controller, Get, Header, Inject, ServiceUnavailableException } from '@nestjs/common';
 import {
   ApiOkResponse,
   ApiOperation,
@@ -9,6 +9,8 @@ import {
 
 import { DatabaseService } from './database.service.js';
 import { logger } from './lib/logger.js';
+
+const revision = process.env.APP_REVISION ?? 'development';
 
 class Health {
   @ApiProperty({ type: String, enum: ['ok'] })
@@ -30,6 +32,8 @@ export class HealthController {
   constructor(@Inject(DatabaseService) private readonly database: DatabaseService) {}
 
   @Get('health')
+  @Header('Cache-Control', 'no-store')
+  @Header('X-Multition-Revision', revision)
   @ApiOperation({ operationId: 'getHealth', summary: 'Check Core API health' })
   @ApiOkResponse({ type: Health, description: 'Service is available.' })
   health(): Health {
@@ -42,6 +46,8 @@ export class HealthController {
   }
 
   @Get('ready')
+  @Header('Cache-Control', 'no-store')
+  @Header('X-Multition-Revision', revision)
   @ApiOperation({ operationId: 'getReadiness', summary: 'Check database readiness' })
   @ApiOkResponse({ type: Health, description: 'Database is reachable.' })
   @ApiServiceUnavailableResponse({ description: 'Database is unavailable.' })

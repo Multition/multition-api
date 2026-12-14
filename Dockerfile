@@ -15,7 +15,9 @@ FROM build AS migrate
 CMD ["npm", "run", "db:migrate:prod"]
 
 FROM base AS runtime
-ENV NODE_ENV=production
+ARG APP_REVISION=development
+ENV NODE_ENV=production APP_REVISION=${APP_REVISION}
+LABEL org.opencontainers.image.revision=${APP_REVISION}
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 COPY --from=build /app/dist ./dist

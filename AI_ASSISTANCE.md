@@ -6,4 +6,6 @@ Trong đợt bàn giao Assignment 3, Codex soạn phần cập nhật Home, Sear
 
 Codex hỗ trợ viết `src/auth/` để xác minh JWT bằng JWKS, ánh xạ quyền quản trị theo cấu hình và trả lỗi theo hợp đồng MVP. `test/auth.test.ts` kiểm tra guard qua HTTP bằng khóa test. Bảo Anh phụ trách review, cấu hình project Supabase và xác nhận lại với phiên Google thật khi tích hợp module hồ sơ.
 
+Codex tạo bản đầu workflow kiểm chứng Docker image và triển khai AWS qua SSM (`.github/workflows/ci.yml`, `scripts/*-api.sh`, `scripts/smoke-images.sh`, `scripts/deploy-ec2.sh`, `scripts/release-aws.sh`). Codex bổ sung revision header và request ID để đối chiếu khi kiểm thử. Bảo Anh phụ trách review quy trình, chọn môi trường phát hành và ghi kết quả kiểm chứng trên AWS cùng link workflow sau khi chạy.
+
 Nhóm đã chọn hướng NestJS và modular monolith. Người phụ trách cần ghi phần đã tự thực hiện, cách xác minh và mức đóng góp cuối cùng theo mục 5 của Assignment 3 sau khi review PR. Kết quả chạy tự động đính kèm tại PR là minh chứng kỹ thuật.
