@@ -115,3 +115,17 @@ Thời hạn, quy mô đội và mô tả của các cuộc thi thật là giá 
 ## Kiểm chứng
 
 `test/database-schema.test.ts` chạy khi có `DATABASE_URL`. Test tự seed (idempotent), kiểm tra danh mục chỉ gồm `VERIFIED`, đọc bài theo cuộc thi qua đội, hạn mức Nova 3/4, lịch sử của thành viên đã rời, tìm kiếm bỏ dấu và từng ràng buộc trong bảng trên. Các ca vi phạm chạy trong giao dịch và luôn rollback.
+
+### Kiểm tra giao dịch đồng thời
+
+Chạy bằng `npm run test:concurrency` khi cần thử, ví dụ trước khi viết hoặc sau khi sửa giao dịch duyệt đơn, hoặc sau khi đổi ràng buộc về suất và membership. Lệnh này không nằm trong `npm test` nên CI không tự chạy. `test/database-concurrency.test.ts` dựng hai kết nối A và B chạy chồng nhau, rồi dùng `pg_stat_activity` chờ tới khi B thực sự đợi khóa của A. Nhờ vậy thứ tự xác định, không phụ thuộc thời gian chờ. Dữ liệu tạm (ID `99999999-…`) bị xóa sau mỗi ca.
+
+| Ca | Kết quả mong đợi |
+| --- | --- |
+| Hai trưởng đội duyệt hai đơn vào suất cuối của cùng bài, có `FOR UPDATE` | Một đơn `ACCEPTED`. Lượt sau đọc lại bài đã `FILLED` và trả `POST_FILLED`. Bài 1/1, đúng một membership mới. |
+| Cùng tình huống nhưng chỉ dùng `UPDATE slots_filled = slots_filled + 1`, không khóa | Lượt sau vẫn không vượt suất, nhưng lỗi là CHECK `23514`, API không có quyết định rõ ràng. Vì vậy vẫn cần khóa trước. |
+| An được Nova và Orbit (cùng Imagine Cup) duyệt cùng lúc | Membership thứ hai chờ partial unique index rồi lỗi `23505`. API đóng đơn còn lại với `ALREADY_IN_TEAM`. |
+
+Hàm `approve()` trong test là mẫu thứ tự câu lệnh cho giao dịch duyệt đơn. Khi viết service, Hoàng có thể dùng cùng cách dựng hai kết nối để kiểm tra API qua Prisma `$transaction`: dùng `SELECT … FOR UPDATE` qua `$queryRaw`, vì Prisma Client không có API khóa dòng. Đã thử bỏ `FOR UPDATE`: ca đầu fail với `23514` thay vì `POST_FILLED`.
+
+Không chạy tệp này cùng lúc với `npm test` hay `vitest` ở chế độ watch trên cùng database. Tệp phải commit dữ liệu tạm để hai kết nối thấy nhau, nên chạy song song sẽ làm sai các test đếm thành viên và suất của Nova trong `database-schema.test.ts`. Đã thử chạy song song: 4/8 lần fail.

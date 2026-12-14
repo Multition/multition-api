@@ -23,3 +23,5 @@ Phần Trương Hữu Quốc tự thực hiện trong issue này:
   - Giữ nguyên EERD và ghi phần ánh xạ trong `prisma/EERD-CHANGES.md`.
 
 Mức đóng góp: AI soạn phần lớn code và tài liệu; Quốc định hướng phạm vi, ra quyết định thiết kế, dựng môi trường và kiểm chứng.
+
+Trong issue migration và ràng buộc dữ liệu nghiệp vụ MVP, Claude Code (Opus) soạn `test/database-concurrency.test.ts`, lệnh `npm run test:concurrency` và mục "Kiểm tra giao dịch đồng thời" trong `prisma/SEED.md`. Test dựng hai giao dịch chồng nhau trên PostgreSQL 18.7 cho ba ca: hai lượt duyệt tranh suất cuối có `FOR UPDATE`, cùng tình huống nhưng không khóa (CHECK trả `23514`), và một người được hai đội cùng cuộc thi duyệt cùng lúc (`23505`). Ba test đạt. Khi bỏ `FOR UPDATE`, ca đầu fail đúng như dự kiến. Test không nằm trong `npm test` vì phải commit dữ liệu tạm; chạy song song với `npm test` đã fail 4/8 lần. Trương Hữu Quốc cần review và ghi phần tự thực hiện cùng mức đóng góp.
