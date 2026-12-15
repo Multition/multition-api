@@ -10,7 +10,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { DEMO_IDS as ID } from '../prisma/demo-data.js';
-import { seedDemoData } from '../prisma/demo-seed.js';
+import { DEMO_SEED_LOCK, seedDemoData } from '../prisma/demo-seed.js';
 import { PrismaClient } from '../src/generated/prisma/client.js';
 
 const url = process.env.DATABASE_URL;
@@ -23,6 +23,7 @@ describe.runIf(Boolean(url))('database schema and demo seed', () => {
   async function sqlState(...statements: string[]): Promise<string | null> {
     await db.query('BEGIN');
     try {
+      await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [DEMO_SEED_LOCK]);
       for (const sql of statements) await db.query(sql);
       return null;
     } catch (error) {
@@ -193,6 +194,7 @@ describe.runIf(Boolean(url))('database schema and demo seed', () => {
     it('moves membership competition keys with the team on merge (ON UPDATE CASCADE)', async () => {
       await db.query('BEGIN');
       try {
+        await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [DEMO_SEED_LOCK]);
         await db.query(`UPDATE team SET competition_id = $1 WHERE team_id = $2`, [ID.competitions.icpc, ID.teams.domDom]);
         const { rows } = await db.query<{ competition_id: string }>(
           `SELECT competition_id FROM team_membership WHERE team_id = $1`,

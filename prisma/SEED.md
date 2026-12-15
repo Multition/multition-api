@@ -150,11 +150,11 @@ Mỗi đội có một chat đội: `ca…001` Nova, `ca…002` Orbit, `ca…003
 
 ## Kiểm chứng
 
-`test/database-schema.test.ts` chạy khi có `DATABASE_URL`. Test tự seed (idempotent), kiểm tra danh mục chỉ gồm `VERIFIED`, đọc bài theo cuộc thi qua đội, hạn mức Nova 3/4, lịch sử của thành viên đã rời, tìm kiếm bỏ dấu và từng ràng buộc trong bảng trên. `test/database-chat.test.ts` kiểm tra chat đội của mỗi đội, chat 1–1 từ yêu cầu đã chấp nhận, lời mở đầu một lần, tin của người đã rời đội, thông báo chưa đọc và từng ràng buộc chat, thông báo, idempotency. Các ca vi phạm chạy trong giao dịch và luôn rollback. Seed giữ khóa advisory nên hai tệp test cùng seed không xung đột.
+`test/database-schema.test.ts` chạy khi có `DATABASE_URL`. Test tự seed (idempotent), kiểm tra danh mục chỉ gồm `VERIFIED`, đọc bài theo cuộc thi qua đội, hạn mức Nova 3/4, lịch sử của thành viên đã rời, tìm kiếm bỏ dấu và từng ràng buộc trong bảng trên. `test/database-chat.test.ts` kiểm tra chat đội của mỗi đội, chat 1–1 từ yêu cầu đã chấp nhận, lời mở đầu một lần, tin của người đã rời đội, thông báo chưa đọc và từng ràng buộc chat, thông báo, idempotency. Các ca vi phạm chạy trong giao dịch và luôn rollback. Các giao dịch ghi lên dữ liệu demo trong hai bộ test dùng cùng khóa advisory với seed. Bộ test xác thực dùng hồ sơ và CV riêng để chạy song song.
 
 ### Kiểm tra giao dịch đồng thời
 
-Chạy bằng `npm run test:concurrency` khi cần thử, ví dụ trước khi viết hoặc sau khi sửa giao dịch duyệt đơn, gửi yêu cầu chat hoặc gửi tin, hoặc sau khi đổi ràng buộc về suất, membership, chat và idempotency. Lệnh này không nằm trong `npm test` nên CI không tự chạy. `test/database-concurrency.test.ts` dựng hai kết nối A và B chạy chồng nhau, rồi dùng `pg_stat_activity` chờ tới khi B thực sự đợi khóa của A. Nhờ vậy thứ tự xác định, không phụ thuộc thời gian chờ. Dữ liệu tạm (ID `99999999-…`) bị xóa sau mỗi ca.
+Chạy bằng `npm run test:concurrency` khi cần thử, ví dụ trước khi viết hoặc sau khi sửa giao dịch duyệt đơn, gửi yêu cầu chat hoặc gửi tin, hoặc sau khi đổi ràng buộc về suất, membership, chat và idempotency. CI chạy `npm test` rồi chạy riêng `npm run test:concurrency` trên cùng database test. `test/database-concurrency.test.ts` dựng hai kết nối A và B chạy chồng nhau, rồi dùng `pg_stat_activity` chờ tới khi B thực sự đợi khóa của A. Nhờ vậy thứ tự xác định, không phụ thuộc thời gian chờ. Dữ liệu tạm (ID `99999999-…`) bị xóa sau mỗi ca.
 
 | Ca | Kết quả mong đợi |
 | --- | --- |
