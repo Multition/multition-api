@@ -84,6 +84,37 @@ describe('Multition API', () => {
     });
   });
 
+  it('documents the messaging endpoints with retry keys and problem responses', async () => {
+    const response = await request(app.getHttpServer()).get('/api-docs-json').expect(200);
+    const problem = { content: { 'application/problem+json': { schema: { type: 'object' } } } };
+    const idempotencyKey = expect.arrayContaining([
+      expect.objectContaining({ name: 'Idempotency-Key', in: 'header', required: true }),
+    ]);
+    expect(response.body.paths).toMatchObject({
+      '/v1/chat-requests': {
+        get: { operationId: 'listChatRequests', tags: ['Messaging'], security: [{ SupabaseBearer: [] }] },
+        post: { operationId: 'sendChatRequest', parameters: idempotencyKey, responses: { 201: {}, 200: {}, 409: problem } },
+      },
+      '/v1/chat-requests/{requestId}': { get: { operationId: 'getChatRequest', responses: { 404: problem } } },
+      '/v1/chat-requests/{requestId}/decision': {
+        post: { operationId: 'decideChatRequest', responses: { 200: {}, 403: problem, 409: problem } },
+      },
+      '/v1/conversations': { get: { operationId: 'listConversations' } },
+      '/v1/conversations/{conversationId}': { get: { operationId: 'getConversation', responses: { 404: problem } } },
+      '/v1/conversations/{conversationId}/messages': {
+        get: { operationId: 'listMessages' },
+        post: {
+          operationId: 'sendMessage',
+          parameters: expect.arrayContaining([
+            expect.objectContaining({ name: 'Idempotency-Key', in: 'header', required: true }),
+            expect.objectContaining({ name: 'conversationId', in: 'path', required: true }),
+          ]),
+          responses: { 201: {}, 200: {}, 409: problem },
+        },
+      },
+    });
+  });
+
   it.runIf(Boolean(process.env.DATABASE_URL))('reports database readiness', async () => {
     const response = await request(app.getHttpServer()).get('/ready').expect(200);
     expect(response.body).toMatchObject({ status: 'ok', service: 'multition-api' });

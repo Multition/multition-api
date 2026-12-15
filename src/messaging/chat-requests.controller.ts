@@ -1,12 +1,16 @@
 import { Body, Controller, Get, Headers, HttpCode, Inject, Param, ParseUUIDPipe, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 
 import { ProfileRequiredGuard } from '../auth/profile-required.guard.js';
 import { SupabaseAuthGuard, type AuthenticatedRequest } from '../auth/supabase-auth.guard.js';
 import { ChatRequestsService } from './chat-requests.service.js';
-import { ChatRequestDecisionDto, ListChatRequestsQuery, SendChatRequestDto } from './dto.js';
+import { chatRequestDirections, ChatRequestDecisionDto, chatRequestStatuses, ListChatRequestsQuery, SendChatRequestDto } from './dto.js';
 import type { ChatRequest, ChatRequestPage } from './mappers.js';
+import {
+  ApiCreatedOrReplayed, ApiEnumQuery, ApiIdempotencyKey, ApiJsonBody, ApiPageQuery, ApiProblems, ApiUuidPath,
+  chatRequestDecisionBody, sendChatRequestBody,
+} from './swagger.js';
 
 @ApiTags('Messaging')
 @ApiBearerAuth('SupabaseBearer')
@@ -17,12 +21,21 @@ export class ChatRequestsController {
 
   @Get()
   @ApiOperation({ operationId: 'listChatRequests', summary: "List the caller's incoming or outgoing chat requests" })
+  @ApiEnumQuery('direction', chatRequestDirections, 'RECEIVED')
+  @ApiEnumQuery('status', chatRequestStatuses)
+  @ApiPageQuery()
+  @ApiOkResponse({ description: 'Page of requests and their opening messages.' })
+  @ApiProblems(400, 403, 422)
   list(@Req() request: AuthenticatedRequest, @Query() query: ListChatRequestsQuery): Promise<ChatRequestPage> {
     return this.chatRequests.list(request.auth.userId, query);
   }
 
   @Post()
   @ApiOperation({ operationId: 'sendChatRequest', summary: 'Send the first message as a direct chat request' })
+  @ApiIdempotencyKey()
+  @ApiJsonBody(sendChatRequestBody)
+  @ApiCreatedOrReplayed('Chat request sent.')
+  @ApiProblems(400, 403, 404, 409, 422)
   async send(
     @Req() request: AuthenticatedRequest,
     @Headers('idempotency-key') key: string | undefined,
@@ -37,6 +50,9 @@ export class ChatRequestsController {
 
   @Get(':requestId')
   @ApiOperation({ operationId: 'getChatRequest', summary: 'View a direct chat request and its current state' })
+  @ApiUuidPath('requestId')
+  @ApiOkResponse({ description: 'Chat request.' })
+  @ApiProblems(400, 403, 404)
   get(@Req() request: AuthenticatedRequest, @Param('requestId', ParseUUIDPipe) requestId: string): Promise<ChatRequest> {
     return this.chatRequests.get(request.auth.userId, requestId);
   }
@@ -44,6 +60,10 @@ export class ChatRequestsController {
   @Post(':requestId/decision')
   @HttpCode(200)
   @ApiOperation({ operationId: 'decideChatRequest', summary: 'Accept, ignore or block a chat request' })
+  @ApiUuidPath('requestId')
+  @ApiJsonBody(chatRequestDecisionBody)
+  @ApiOkResponse({ description: 'Resolved request. Accepted requests include the direct conversation ID.' })
+  @ApiProblems(400, 403, 404, 409, 422)
   decide(
     @Req() request: AuthenticatedRequest,
     @Param('requestId', ParseUUIDPipe) requestId: string,
