@@ -55,6 +55,80 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/competitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Browse or search verified competitions */
+        get: operations["listCompetitions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/competitions/{competitionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inspect a verified competition */
+        get: operations["getCompetition"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/recruitment-posts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search or list open recruitment posts for a competition
+         * @description Search includes verified and pending competitions. A competitionId filter requires a verified competition. Only effectively open posts with remaining seats are listed, newest first, then ID descending.
+         */
+        get: operations["listRecruitmentPosts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/recruitment-posts/{postId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * View a recruitment post and the caller's application eligibility
+         * @description Known posts remain readable after closure. Eligibility is evaluated again when an application is submitted.
+         */
+        get: operations["getRecruitmentPost"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -191,6 +265,817 @@ export interface operations {
                 headers: {
                     /** @example Bearer */
                     "WWW-Authenticate"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        /** Format: uri */
+                        type: string;
+                        title: string;
+                        status: number;
+                        code: string;
+                        detail: string;
+                        requestId: string;
+                        errors?: {
+                            field: string;
+                            message: string;
+                        }[];
+                        resource?: {
+                            kind: string;
+                            /** Format: uuid */
+                            id: string;
+                        };
+                    };
+                };
+            };
+            /** @description Unexpected server or dependency error. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        /** Format: uri */
+                        type: string;
+                        title: string;
+                        status: number;
+                        code: string;
+                        detail: string;
+                        requestId: string;
+                        errors?: {
+                            field: string;
+                            message: string;
+                        }[];
+                        resource?: {
+                            kind: string;
+                            /** Format: uuid */
+                            id: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listCompetitions: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+                /** @description True selects featured competitions; false or omission includes all matching entries. */
+                featured?: boolean;
+                category?: "TECHNOLOGY" | "BUSINESS" | "DESIGN" | "MARKETING" | "FINANCE" | "ENVIRONMENT" | "OTHER";
+                /** @description Trimmed, case- and accent-insensitive title or organizer substring. */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of verified competitions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            title: string;
+                            /** @enum {string} */
+                            category: "TECHNOLOGY" | "BUSINESS" | "DESIGN" | "MARKETING" | "FINANCE" | "ENVIRONMENT" | "OTHER";
+                            /** Format: uri */
+                            coverImageUrl: string | null;
+                            /** @enum {string} */
+                            verificationStatus: "PENDING_VERIFICATION" | "VERIFIED" | "REJECTED" | "MERGED";
+                            reviewReason: string | null;
+                            organizerName: string;
+                            locationLabel: string | null;
+                            /** @enum {string|null} */
+                            mode: "ONLINE" | "IN_PERSON" | "HYBRID" | null;
+                            /** Format: date-time */
+                            registrationDeadlineAt: string | null;
+                            featured: boolean;
+                        }[];
+                        nextCursor: string | null;
+                    };
+                };
+            };
+            /** @description Invalid path ID or cursor. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        /** Format: uri */
+                        type: string;
+                        title: string;
+                        status: number;
+                        code: string;
+                        detail: string;
+                        requestId: string;
+                        errors?: {
+                            field: string;
+                            message: string;
+                        }[];
+                        resource?: {
+                            kind: string;
+                            /** Format: uuid */
+                            id: string;
+                        };
+                    };
+                };
+            };
+            /** @description A valid Supabase access token is required. */
+            401: {
+                headers: {
+                    /** @example Bearer */
+                    "WWW-Authenticate"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        /** Format: uri */
+                        type: string;
+                        title: string;
+                        status: number;
+                        code: string;
+                        detail: string;
+                        requestId: string;
+                        errors?: {
+                            field: string;
+                            message: string;
+                        }[];
+                        resource?: {
+                            kind: string;
+                            /** Format: uuid */
+                            id: string;
+                        };
+                    };
+                };
+            };
+            /** @description A completed profile is required. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        /** Format: uri */
+                        type: string;
+                        title: string;
+                        status: number;
+                        code: string;
+                        detail: string;
+                        requestId: string;
+                        errors?: {
+                            field: string;
+                            message: string;
+                        }[];
+                        resource?: {
+                            kind: string;
+                            /** Format: uuid */
+                            id: string;
+                        };
+                    };
+                };
+            };
+            /** @description Invalid query fields. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        /** Format: uri */
+                        type: string;
+                        title: string;
+                        status: number;
+                        code: string;
+                        detail: string;
+                        requestId: string;
+                        errors?: {
+                            field: string;
+                            message: string;
+                        }[];
+                        resource?: {
+                            kind: string;
+                            /** Format: uuid */
+                            id: string;
+                        };
+                    };
+                };
+            };
+            /** @description Unexpected server or dependency error. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        /** Format: uri */
+                        type: string;
+                        title: string;
+                        status: number;
+                        code: string;
+                        detail: string;
+                        requestId: string;
+                        errors?: {
+                            field: string;
+                            message: string;
+                        }[];
+                        resource?: {
+                            kind: string;
+                            /** Format: uuid */
+                            id: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    getCompetition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                competitionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Competition details. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        title: string;
+                        /** @enum {string} */
+                        category: "TECHNOLOGY" | "BUSINESS" | "DESIGN" | "MARKETING" | "FINANCE" | "ENVIRONMENT" | "OTHER";
+                        /** Format: uri */
+                        coverImageUrl: string | null;
+                        /** @enum {string} */
+                        verificationStatus: "PENDING_VERIFICATION" | "VERIFIED" | "REJECTED" | "MERGED";
+                        reviewReason: string | null;
+                        organizerName: string;
+                        locationLabel: string | null;
+                        /** @enum {string|null} */
+                        mode: "ONLINE" | "IN_PERSON" | "HYBRID" | null;
+                        /** Format: date-time */
+                        registrationDeadlineAt: string | null;
+                        featured: boolean;
+                    } & {
+                        description: string;
+                        /** Format: uri */
+                        officialUrl: string;
+                        minTeamSize: number | null;
+                        maxTeamSize: number | null;
+                    };
+                };
+            };
+            /** @description Invalid path ID or cursor. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        /** Format: uri */
+                        type: string;
+                        title: string;
+                        status: number;
+                        code: string;
+                        detail: string;
+                        requestId: string;
+                        errors?: {
+                            field: string;
+                            message: string;
+                        }[];
+                        resource?: {
+                            kind: string;
+                            /** Format: uuid */
+                            id: string;
+                        };
+                    };
+                };
+            };
+            /** @description A valid Supabase access token is required. */
+            401: {
+                headers: {
+                    /** @example Bearer */
+                    "WWW-Authenticate"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        /** Format: uri */
+                        type: string;
+                        title: string;
+                        status: number;
+                        code: string;
+                        detail: string;
+                        requestId: string;
+                        errors?: {
+                            field: string;
+                            message: string;
+                        }[];
+                        resource?: {
+                            kind: string;
+                            /** Format: uuid */
+                            id: string;
+                        };
+                    };
+                };
+            };
+            /** @description A completed profile is required. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        /** Format: uri */
+                        type: string;
+                        title: string;
+                        status: number;
+                        code: string;
+                        detail: string;
+                        requestId: string;
+                        errors?: {
+                            field: string;
+                            message: string;
+                        }[];
+                        resource?: {
+                            kind: string;
+                            /** Format: uuid */
+                            id: string;
+                        };
+                    };
+                };
+            };
+            /** @description Competition is missing or not verified. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        /** Format: uri */
+                        type: string;
+                        title: string;
+                        status: number;
+                        code: string;
+                        detail: string;
+                        requestId: string;
+                        errors?: {
+                            field: string;
+                            message: string;
+                        }[];
+                        resource?: {
+                            kind: string;
+                            /** Format: uuid */
+                            id: string;
+                        };
+                    };
+                };
+            };
+            /** @description Unexpected server or dependency error. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        /** Format: uri */
+                        type: string;
+                        title: string;
+                        status: number;
+                        code: string;
+                        detail: string;
+                        requestId: string;
+                        errors?: {
+                            field: string;
+                            message: string;
+                        }[];
+                        resource?: {
+                            kind: string;
+                            /** Format: uuid */
+                            id: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listRecruitmentPosts: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+                competitionId?: string;
+                /** @description Trimmed, case- and accent-insensitive team, role, skill or competition substring. */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of open recruitment posts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            role: string;
+                            team: {
+                                /** Format: uuid */
+                                id: string;
+                                name: string;
+                            };
+                            competition: {
+                                /** Format: uuid */
+                                id: string;
+                                title: string;
+                                /** @enum {string} */
+                                category: "TECHNOLOGY" | "BUSINESS" | "DESIGN" | "MARKETING" | "FINANCE" | "ENVIRONMENT" | "OTHER";
+                                /** Format: uri */
+                                coverImageUrl: string | null;
+                                /** @enum {string} */
+                                verificationStatus: "PENDING_VERIFICATION" | "VERIFIED" | "REJECTED" | "MERGED";
+                                reviewReason: string | null;
+                            };
+                            captain: {
+                                /** Format: uuid */
+                                id: string;
+                                displayName: string;
+                                /** Format: uri */
+                                avatarUrl: string | null;
+                            };
+                            confirmedMemberCount: number;
+                            targetTeamSize: number;
+                            description: string;
+                            requiredSkills: string[];
+                            commitment: {
+                                /** @enum {string} */
+                                mode: "ONLINE" | "IN_PERSON" | "HYBRID";
+                                minHoursPerWeek: number;
+                                maxHoursPerWeek: number;
+                            };
+                            goal: string | null;
+                            slotsTotal: number;
+                            slotsFilled: number;
+                            slotsRemaining: number;
+                            /** @enum {string} */
+                            status: "OPEN" | "CLOSED" | "EXPIRED" | "FILLED";
+                            /** @enum {string|null} */
+                            moderationClosedReason: "COMPETITION_REJECTED" | "COMPETITION_MERGE_CONFLICT" | null;
+                            /** Format: date-time */
+                            closesAt: string;
+                            /** Format: date-time */
+                            createdAt: string;
+                            /** Format: date-time */
+                            updatedAt: string;
+                        }[];
+                        nextCursor: string | null;
+                    };
+                };
+            };
+            /** @description Invalid path ID or cursor. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        /** Format: uri */
+                        type: string;
+                        title: string;
+                        status: number;
+                        code: string;
+                        detail: string;
+                        requestId: string;
+                        errors?: {
+                            field: string;
+                            message: string;
+                        }[];
+                        resource?: {
+                            kind: string;
+                            /** Format: uuid */
+                            id: string;
+                        };
+                    };
+                };
+            };
+            /** @description A valid Supabase access token is required. */
+            401: {
+                headers: {
+                    /** @example Bearer */
+                    "WWW-Authenticate"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        /** Format: uri */
+                        type: string;
+                        title: string;
+                        status: number;
+                        code: string;
+                        detail: string;
+                        requestId: string;
+                        errors?: {
+                            field: string;
+                            message: string;
+                        }[];
+                        resource?: {
+                            kind: string;
+                            /** Format: uuid */
+                            id: string;
+                        };
+                    };
+                };
+            };
+            /** @description A completed profile is required. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        /** Format: uri */
+                        type: string;
+                        title: string;
+                        status: number;
+                        code: string;
+                        detail: string;
+                        requestId: string;
+                        errors?: {
+                            field: string;
+                            message: string;
+                        }[];
+                        resource?: {
+                            kind: string;
+                            /** Format: uuid */
+                            id: string;
+                        };
+                    };
+                };
+            };
+            /** @description The requested resource is unavailable. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        /** Format: uri */
+                        type: string;
+                        title: string;
+                        status: number;
+                        code: string;
+                        detail: string;
+                        requestId: string;
+                        errors?: {
+                            field: string;
+                            message: string;
+                        }[];
+                        resource?: {
+                            kind: string;
+                            /** Format: uuid */
+                            id: string;
+                        };
+                    };
+                };
+            };
+            /** @description Invalid query fields. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        /** Format: uri */
+                        type: string;
+                        title: string;
+                        status: number;
+                        code: string;
+                        detail: string;
+                        requestId: string;
+                        errors?: {
+                            field: string;
+                            message: string;
+                        }[];
+                        resource?: {
+                            kind: string;
+                            /** Format: uuid */
+                            id: string;
+                        };
+                    };
+                };
+            };
+            /** @description Unexpected server or dependency error. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        /** Format: uri */
+                        type: string;
+                        title: string;
+                        status: number;
+                        code: string;
+                        detail: string;
+                        requestId: string;
+                        errors?: {
+                            field: string;
+                            message: string;
+                        }[];
+                        resource?: {
+                            kind: string;
+                            /** Format: uuid */
+                            id: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    getRecruitmentPost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                postId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Post and viewer-specific eligibility. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        role: string;
+                        team: {
+                            /** Format: uuid */
+                            id: string;
+                            name: string;
+                        };
+                        competition: {
+                            /** Format: uuid */
+                            id: string;
+                            title: string;
+                            /** @enum {string} */
+                            category: "TECHNOLOGY" | "BUSINESS" | "DESIGN" | "MARKETING" | "FINANCE" | "ENVIRONMENT" | "OTHER";
+                            /** Format: uri */
+                            coverImageUrl: string | null;
+                            /** @enum {string} */
+                            verificationStatus: "PENDING_VERIFICATION" | "VERIFIED" | "REJECTED" | "MERGED";
+                            reviewReason: string | null;
+                        };
+                        captain: {
+                            /** Format: uuid */
+                            id: string;
+                            displayName: string;
+                            /** Format: uri */
+                            avatarUrl: string | null;
+                        };
+                        confirmedMemberCount: number;
+                        targetTeamSize: number;
+                        description: string;
+                        requiredSkills: string[];
+                        commitment: {
+                            /** @enum {string} */
+                            mode: "ONLINE" | "IN_PERSON" | "HYBRID";
+                            minHoursPerWeek: number;
+                            maxHoursPerWeek: number;
+                        };
+                        goal: string | null;
+                        slotsTotal: number;
+                        slotsFilled: number;
+                        slotsRemaining: number;
+                        /** @enum {string} */
+                        status: "OPEN" | "CLOSED" | "EXPIRED" | "FILLED";
+                        /** @enum {string|null} */
+                        moderationClosedReason: "COMPETITION_REJECTED" | "COMPETITION_MERGE_CONFLICT" | null;
+                        /** Format: date-time */
+                        closesAt: string;
+                        /** Format: date-time */
+                        createdAt: string;
+                        /** Format: date-time */
+                        updatedAt: string;
+                    } & {
+                        viewer: {
+                            /** Format: uuid */
+                            applicationId: string | null;
+                            /** @enum {string|null} */
+                            applyBlockedReason: "APPLICATION_EXISTS" | "ALREADY_IN_TEAM" | "POST_NOT_OPEN" | null;
+                        };
+                    };
+                };
+            };
+            /** @description Invalid path ID or cursor. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        /** Format: uri */
+                        type: string;
+                        title: string;
+                        status: number;
+                        code: string;
+                        detail: string;
+                        requestId: string;
+                        errors?: {
+                            field: string;
+                            message: string;
+                        }[];
+                        resource?: {
+                            kind: string;
+                            /** Format: uuid */
+                            id: string;
+                        };
+                    };
+                };
+            };
+            /** @description A valid Supabase access token is required. */
+            401: {
+                headers: {
+                    /** @example Bearer */
+                    "WWW-Authenticate"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        /** Format: uri */
+                        type: string;
+                        title: string;
+                        status: number;
+                        code: string;
+                        detail: string;
+                        requestId: string;
+                        errors?: {
+                            field: string;
+                            message: string;
+                        }[];
+                        resource?: {
+                            kind: string;
+                            /** Format: uuid */
+                            id: string;
+                        };
+                    };
+                };
+            };
+            /** @description A completed profile is required. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        /** Format: uri */
+                        type: string;
+                        title: string;
+                        status: number;
+                        code: string;
+                        detail: string;
+                        requestId: string;
+                        errors?: {
+                            field: string;
+                            message: string;
+                        }[];
+                        resource?: {
+                            kind: string;
+                            /** Format: uuid */
+                            id: string;
+                        };
+                    };
+                };
+            };
+            /** @description The requested resource is unavailable. */
+            404: {
+                headers: {
                     [name: string]: unknown;
                 };
                 content: {

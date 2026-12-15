@@ -1,6 +1,6 @@
 # Multition API
 
-Backend NestJS trên Express adapter, Node.js 24, TypeScript và Prisma ORM 7. Compose dùng PostgreSQL 18 cho local. Swagger mô tả các route health, readiness và lấy hồ sơ phiên hiện tại.
+Backend NestJS trên Express adapter, Node.js 24, TypeScript và Prisma ORM 7. Compose dùng PostgreSQL 18 cho local. Swagger mô tả các route health, readiness, lấy hồ sơ phiên hiện tại, đọc cuộc thi và bài tuyển.
 
 Xem [AGENTS.md](AGENTS.md) khi bắt đầu issue với agent.
 
@@ -43,6 +43,48 @@ Cách dựng DB trống, bảng ràng buộc và ID demo nằm ở [prisma/SEED.
 - **Phân trang.** Gọi [`createCursorPage`](src/http/cursor-page.ts) với `cursor`, `limit`, tên danh sách, ID tài khoản hiện tại và tham số lọc đã chuẩn hóa. Query Prisma dùng `page.take` và giới hạn theo `page.after` với thứ tự ghi trong OpenAPI. `page.finish` lấy mốc từ dòng cuối trả về. Ví dụ truy vấn chat trong [test phân trang](test/database-chat.test.ts) sắp xếp theo `createdAt` rồi `id`. Kiểm tra quyền truy cập và giới hạn phạm vi dữ liệu ở mỗi trang.
 - **Retry với cùng key.** Import `IdempotencyModule` và gọi [`IdempotencyService.execute`](src/idempotency/idempotency.service.ts) với `userId` đã xác thực, HTTP method, đường dẫn cụ thể và header `Idempotency-Key`. Tính dấu vân tay từ JSON đã giải mã hoặc từ tên và nội dung tệp. Callback `write` dùng transaction được truyền vào cho bản ghi nghiệp vụ và thông báo. Callback `replay` kiểm tra lại quyền và đọc kết quả hiện tại. Controller trả status `201` hoặc `200` theo kết quả thực thi. [Test gửi lại tin nhắn](test/idempotency.test.ts)
 
+## API đọc cuộc thi
+
+- `GET /v1/competitions`: danh sách cuộc thi đã xác minh, hỗ trợ tìm kiếm,
+  lọc lĩnh vực, cuộc thi nổi bật và phân trang.
+- `GET /v1/competitions/{competitionId}`: chi tiết cuộc thi đã xác minh.
+
+Người gọi cần access token Supabase hợp lệ và hồ sơ `user_profile`
+có `userId` trùng với `sub` của token. Hồ sơ seed chưa được gắn sẵn
+với tài khoản Supabase thật; xem [dữ liệu demo](prisma/SEED.md).
+
+```bash
+curl -H "Authorization: Bearer $ACCESS_TOKEN" \
+  'http://localhost:4000/v1/competitions?featured=true&category=TECHNOLOGY'
+```
+
+Thử các endpoint tại `/api-docs`. Tham số và response của API đang chạy
+được mô tả trong Swagger; quy tắc nghiệp vụ nằm trong
+[hợp đồng API MVP](openapi/MVP-CONTRACT.md).
+
+## API đọc bài tuyển
+
+- `GET /v1/recruitment-posts`: tìm bài còn tuyển theo `q` hoặc lọc theo
+  `competitionId`, hỗ trợ phân trang.
+- `GET /v1/recruitment-posts/{postId}`: chi tiết bài và khả năng ứng tuyển
+  của tài khoản hiện tại; bài đã dừng tuyển vẫn xem được.
+
+Các endpoint yêu cầu access token và hồ sơ như API đọc cuộc thi.
+Search có thể trả bài của cuộc thi đang chờ xác minh; riêng bộ lọc
+`competitionId` chỉ nhận cuộc thi đã xác minh.
+
+```bash
+curl -H "Authorization: Bearer $ACCESS_TOKEN" \
+  'http://localhost:4000/v1/recruitment-posts?competitionId=c1000000-0000-4000-8000-000000000002'
+
+curl -H "Authorization: Bearer $ACCESS_TOKEN" \
+  'http://localhost:4000/v1/recruitment-posts/b1000000-0000-4000-8000-000000000002'
+```
+
+Ví dụ dùng cuộc thi Imagine Cup và bài Nova trong [dữ liệu demo](prisma/SEED.md).
+Trạng thái và số suất được tính tại thời điểm đọc, không ghi thay đổi xuống DB.
+Chi tiết tham số và response nằm trong Swagger tại `/api-docs`.
+
 ## Schema, OpenAPI và kiểm thử
 
 - [Hợp đồng API MVP v1](openapi/MVP-CONTRACT.md) ghi các endpoint, quyền và ca nghiệm thu theo nghiệp vụ đã chốt. [OpenAPI YAML của MVP](openapi/mvp-v1.yaml)
@@ -51,6 +93,7 @@ Cách dựng DB trống, bảng ràng buộc và ID demo nằm ở [prisma/SEED.
 - `npm run contracts:check` kiểm tra contract MVP và bản OpenAPI xuất từ controller NestJS. Commit `openapi/openapi.json` và types sinh trong `openapi/generated/`. `npm run contracts:sync` cập nhật cả `mvp-v1.d.ts` và `core-api.d.ts` bên mobile.
 - Trần Nguyễn Kim Hoàng phụ trách module hồ sơ/CV, cuộc thi và admin, tuyển đội/ứng tuyển. Trương Hữu Quốc phụ trách Prisma, migrations, seed, chat và thông báo. Trần Nhật Bảo Anh phụ trách OpenAPI, nền tảng OAuth và tích hợp. [Phân công Assignment 3](https://github.com/Multition/multition-docs/blob/main/development/assignment-3-handoff.md)
 - Chạy `npm run typecheck`, `npm test` và `npm run build`. Đặt `DATABASE_URL` trỏ vào database test để chạy kiểm tra readiness. CI tự cấp một PostgreSQL test riêng.
+- `test/competitions.test.ts` và `test/recruitment-posts.test.ts` kiểm tra API qua HTTP với PostgreSQL thật, chỉ giả lập bộ xác minh token. Mỗi file test tạo DB tạm, chạy migration và seed rồi dọn DB khi kết thúc, không ghi fixture vào DB dev. Tài khoản DB chạy test cần quyền `CREATE DATABASE`.
 
 ## Phát hành API
 
