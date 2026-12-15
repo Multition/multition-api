@@ -54,3 +54,10 @@ export class ListConversationsQuery extends PageQuery {
   @IsIn(conversationKinds)
   kind?: (typeof conversationKinds)[number];
 }
+
+export class SendMessageDto {
+  @Transform(trim)
+  @IsString()
+  @Length(1, 2000)
+  text!: string;
+}
