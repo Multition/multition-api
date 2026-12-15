@@ -8,3 +8,322 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
+
+// Ánh xạ EERD Multition (multition-docs/architecture/eerd-drawing-guide.md) sang PostgreSQL.
+// Bảng và cột dùng snake_case trong DB, camelCase trong Prisma Client.
+//
+// Prisma không mô tả được CHECK, partial unique index và hàm SQL. Các ràng buộc đó
+// được viết tay trong migration `*_discovery_schema/migration.sql` (mục "Ràng buộc viết tay").
+// Khi thay đổi bảng có ràng buộc viết tay, xem lại mục đó trong migration mới.
+
+// ───────────── Enum ─────────────
+
+enum Category {
+  TECHNOLOGY
+  BUSINESS
+  DESIGN
+  MARKETING
+  FINANCE
+  ENVIRONMENT
+  OTHER
+
+  @@map("category")
+}
+
+enum ParticipationMode {
+  ONLINE
+  IN_PERSON
+  HYBRID
+
+  @@map("participation_mode")
+}
+
+enum EvidenceKind {
+  GITHUB
+  PORTFOLIO
+  PROJECT
+  ACHIEVEMENT
+
+  @@map("evidence_kind")
+}
+
+enum CompetitionVerificationStatus {
+  PENDING_VERIFICATION
+  VERIFIED
+  REJECTED
+  MERGED
+
+  @@map("competition_verification_status")
+}
+
+enum TeamRole {
+  CAPTAIN
+  MEMBER
+
+  @@map("team_role")
+}
+
+/// Trạng thái lưu trữ. Bài `OPEN` có `closesAt <= now()` có trạng thái hiệu lực `EXPIRED`.
+enum PostStatus {
+  OPEN
+  CLOSED
+  EXPIRED
+  FILLED
+
+  @@map("post_status")
+}
+
+enum ModerationClosedReason {
+  COMPETITION_REJECTED
+  COMPETITION_MERGE_CONFLICT
+
+  @@map("moderation_closed_reason")
+}
+
+enum ApplicationStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  WITHDRAWN
+  CLOSED
+
+  @@map("application_status")
+}
+
+enum ApplicationClosedReason {
+  POST_CLOSED
+  POST_EXPIRED
+  POST_FILLED
+  ALREADY_IN_TEAM
+  COMPETITION_REJECTED
+  COMPETITION_MERGE_CONFLICT
+
+  @@map("application_closed_reason")
+}
+
+// ───────────── Hồ sơ và CV ─────────────
+
+/// `userId` là `sub` đã xác minh của Supabase Auth. Hồ sơ tạo khi hoàn tất onboarding.
+/// Lịch rảnh: cả ba cột `availabilityMode`, `minHoursPerWeek`, `maxHoursPerWeek` cùng có hoặc cùng NULL.
+model UserProfile {
+  userId           String             @id @map("user_id") @db.Uuid
+  displayName      String             @map("display_name") @db.VarChar(80)
+  avatarUrl        String?            @map("avatar_url") @db.VarChar(2048)
+  school           String?            @db.VarChar(120)
+  bio              String?            @db.VarChar(500)
+  desiredRole      String?            @map("desired_role") @db.VarChar(80)
+  availabilityMode ParticipationMode? @map("availability_mode")
+  minHoursPerWeek  Int?               @map("min_hours_per_week") @db.SmallInt
+  maxHoursPerWeek  Int?               @map("max_hours_per_week") @db.SmallInt
+  goal             String?            @db.VarChar(300)
+  createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  skills       ProfileSkill[]
+  interests    ProfileInterest[]
+  evidence     ProfileEvidence[]
+  cvDocuments  CvDocument[]
+  memberships  TeamMembership[]
+  applications Application[]
+
+  @@map("user_profile")
+}
+
+model ProfileSkill {
+  userId    String @map("user_id") @db.Uuid
+  skillName String @map("skill_name") @db.VarChar(48)
+  /// Giữ thứ tự người dùng nhập để trả mảng `skills` ổn định.
+  position  Int    @default(0) @db.SmallInt
+
+  profile UserProfile @relation(fields: [userId], references: [userId], onDelete: Cascade)
+
+  @@id([userId, skillName])
+  @@map("profile_skill")
+}
+
+model ProfileInterest {
+  userId   String   @map("user_id") @db.Uuid
+  category Category
+
+  profile UserProfile @relation(fields: [userId], references: [userId], onDelete: Cascade)
+
+  @@id([userId, category])
+  @@map("profile_interest")
+}
+
+model ProfileEvidence {
+  id          String       @id @default(dbgenerated("gen_random_uuid()")) @map("evidence_id") @db.Uuid
+  userId      String       @map("user_id") @db.Uuid
+  kind        EvidenceKind
+  label       String       @db.VarChar(100)
+  description String?      @db.VarChar(500)
+  url         String       @db.VarChar(2048)
+  position    Int          @default(0) @db.SmallInt
+
+  profile UserProfile @relation(fields: [userId], references: [userId], onDelete: Cascade)
+
+  @@index([userId, position])
+  @@map("profile_evidence")
+}
+
+/// Mỗi hồ sơ có tối đa một CV hiện hành (`retiredAt IS NULL`), bảo đảm bằng partial unique index.
+model CvDocument {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @map("cv_id") @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  objectKey  String    @unique @map("object_key") @db.VarChar(512)
+  fileName   String    @map("file_name") @db.VarChar(255)
+  sizeBytes  Int       @map("size_bytes")
+  uploadedAt DateTime  @default(now()) @map("uploaded_at") @db.Timestamptz(3)
+  retiredAt  DateTime? @map("retired_at") @db.Timestamptz(3)
+
+  profile      UserProfile   @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  applications Application[]
+
+  /// Đích của FK ghép từ `application(cv_id, applicant_id)`: CV đính kèm phải thuộc người nộp.
+  @@unique([id, userId])
+  @@index([userId])
+  @@map("cv_document")
+}
+
+// ───────────── Cuộc thi, đội, bài tuyển và đơn ─────────────
+
+/// `normalizedOfficialUrl` do backend tính bằng `normalizeOfficialUrl()` (src/lib/competition-url.ts).
+/// Partial unique index giữ URL chuẩn hóa duy nhất trong `PENDING_VERIFICATION` và `VERIFIED`.
+/// `mergedIntoCompetitionId` có giá trị khi và chỉ khi trạng thái là `MERGED`.
+/// `reviewReason` có giá trị khi và chỉ khi trạng thái là `REJECTED`.
+model Competition {
+  id                      String                        @id @default(dbgenerated("gen_random_uuid()")) @map("competition_id") @db.Uuid
+  title                   String                        @db.VarChar(160)
+  organizerName           String                        @map("organizer_name") @db.VarChar(160)
+  category                Category
+  description             String                        @default("") @db.VarChar(3000)
+  coverImageUrl           String?                       @map("cover_image_url") @db.VarChar(2048)
+  locationLabel           String?                       @map("location_label") @db.VarChar(120)
+  mode                    ParticipationMode?
+  registrationDeadlineAt  DateTime?                     @map("registration_deadline_at") @db.Timestamptz(3)
+  officialUrl             String                        @map("official_url") @db.VarChar(2048)
+  normalizedOfficialUrl   String                        @map("normalized_official_url") @db.VarChar(2048)
+  minTeamSize             Int?                          @map("min_team_size") @db.SmallInt
+  maxTeamSize             Int?                          @map("max_team_size") @db.SmallInt
+  featured                Boolean                       @default(false)
+  verificationStatus      CompetitionVerificationStatus @default(PENDING_VERIFICATION) @map("verification_status")
+  reviewReason            String?                       @map("review_reason") @db.VarChar(500)
+  mergedIntoCompetitionId String?                       @map("merged_into_competition_id") @db.Uuid
+  createdAt               DateTime                      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt               DateTime                      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  mergedInto   Competition?  @relation("CompetitionMerge", fields: [mergedIntoCompetitionId], references: [id], onDelete: NoAction)
+  mergedSources Competition[] @relation("CompetitionMerge")
+  teams        Team[]
+
+  @@index([verificationStatus, featured, category])
+  @@index([mergedIntoCompetitionId])
+  @@map("competition")
+}
+
+/// Đội thuộc đúng một cuộc thi. Gộp cuộc thi cập nhật `competitionId`; FK ghép của
+/// `team_membership` dùng ON UPDATE CASCADE nên khóa cuộc thi của membership đổi theo.
+model Team {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @map("team_id") @db.Uuid
+  competitionId  String   @map("competition_id") @db.Uuid
+  name           String   @db.VarChar(100)
+  targetTeamSize Int      @map("target_team_size") @db.SmallInt
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  competition Competition       @relation(fields: [competitionId], references: [id], onDelete: NoAction)
+  memberships TeamMembership[]
+  posts       RecruitmentPost[]
+
+  @@unique([id, competitionId])
+  @@index([competitionId])
+  @@map("team")
+}
+
+/// Mỗi lượt tham gia là một bản ghi. Đang hiệu lực khi `endedAt IS NULL`.
+/// Partial unique: một membership hiệu lực cho mỗi (userId, competitionId) và một CAPTAIN hiệu lực mỗi đội.
+/// `CAPTAIN` không có `applicationId`; `MEMBER` luôn có đơn `ACCEPTED` tạo ra nó.
+model TeamMembership {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @map("membership_id") @db.Uuid
+  teamId        String    @map("team_id") @db.Uuid
+  /// Sao chép từ `team.competition_id` qua FK ghép, dùng cho partial unique theo cuộc thi.
+  competitionId String    @map("competition_id") @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  role          TeamRole
+  applicationId String?   @unique @map("application_id") @db.Uuid
+  joinedAt      DateTime  @default(now()) @map("joined_at") @db.Timestamptz(3)
+  endedAt       DateTime? @map("ended_at") @db.Timestamptz(3)
+
+  team        Team         @relation(fields: [teamId, competitionId], references: [id, competitionId], onDelete: Cascade, onUpdate: Cascade)
+  user        UserProfile  @relation(fields: [userId], references: [userId], onDelete: NoAction)
+  application Application? @relation(fields: [applicationId], references: [id], onDelete: NoAction)
+
+  @@index([teamId])
+  @@index([userId])
+  @@map("team_membership")
+}
+
+/// `slotsFilled` đếm số đơn được duyệt theo lịch sử của bài (không giảm khi thành viên rời đội).
+/// CHECK giữ `0 <= slotsFilled <= slotsTotal`, nên duyệt tranh suất cuối không thể vượt suất.
+model RecruitmentPost {
+  id                     String                  @id @default(dbgenerated("gen_random_uuid()")) @map("post_id") @db.Uuid
+  teamId                 String                  @map("team_id") @db.Uuid
+  role                   String                  @db.VarChar(80)
+  slotsTotal             Int                     @map("slots_total") @db.SmallInt
+  slotsFilled            Int                     @default(0) @map("slots_filled") @db.SmallInt
+  description            String                  @db.VarChar(3000)
+  commitmentMode         ParticipationMode       @map("commitment_mode")
+  minHoursPerWeek        Int                     @map("min_hours_per_week") @db.SmallInt
+  maxHoursPerWeek        Int                     @map("max_hours_per_week") @db.SmallInt
+  goal                   String?                 @db.VarChar(300)
+  closesAt               DateTime                @map("closes_at") @db.Timestamptz(3)
+  status                 PostStatus              @default(OPEN)
+  moderationClosedReason ModerationClosedReason? @map("moderation_closed_reason")
+  createdAt              DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt              DateTime                @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  team           Team                   @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  requiredSkills RecruitmentPostSkill[]
+  applications   Application[]
+
+  @@index([teamId, createdAt])
+  @@index([status, closesAt])
+  @@index([createdAt(sort: Desc), id(sort: Desc)])
+  @@map("recruitment_post")
+}
+
+model RecruitmentPostSkill {
+  postId    String @map("post_id") @db.Uuid
+  skillName String @map("skill_name") @db.VarChar(48)
+  position  Int    @default(0) @db.SmallInt
+
+  post RecruitmentPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@id([postId, skillName])
+  @@map("recruitment_post_skill")
+}
+
+/// Tối đa một đơn cho mỗi (postId, applicantId) trong toàn bộ lịch sử.
+/// `cvId` là quyền chia sẻ CV theo đơn; NULL khi không chia sẻ hoặc đã thu hồi.
+/// FK ghép (cv_id, applicant_id) → cv_document(cv_id, user_id) bảo đảm CV thuộc người nộp.
+/// CHECK: `closedReason` có giá trị khi và chỉ khi CLOSED; `resolvedAt` NULL khi và chỉ khi PENDING.
+model Application {
+  id           String                   @id @default(dbgenerated("gen_random_uuid()")) @map("application_id") @db.Uuid
+  postId       String                   @map("post_id") @db.Uuid
+  applicantId  String                   @map("applicant_id") @db.Uuid
+  cvId         String?                  @map("cv_id") @db.Uuid
+  message      String?                  @db.VarChar(1000)
+  status       ApplicationStatus        @default(PENDING)
+  closedReason ApplicationClosedReason? @map("closed_reason")
+  createdAt    DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+  resolvedAt   DateTime?                @map("resolved_at") @db.Timestamptz(3)
+
+  post       RecruitmentPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  applicant  UserProfile     @relation(fields: [applicantId], references: [userId], onDelete: NoAction)
+  cv         CvDocument?     @relation(fields: [cvId, applicantId], references: [id, userId], onDelete: NoAction)
+  membership TeamMembership?
+
+  @@unique([postId, applicantId])
+  @@index([applicantId, status])
+  @@index([postId, status])
+  @@map("application")
+}

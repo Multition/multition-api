@@ -1,0 +1,117 @@
+# Schema và dữ liệu demo · luồng khám phá
+
+Tài liệu cho issue **Schema và dữ liệu demo cho luồng khám phá**. Đọc trước khi viết API đọc cuộc thi và bài tuyển, hoặc khi cần ID cố định cho mobile và test.
+
+## Dựng database trống
+
+PostgreSQL local lấy từ `multition-infra` (PostgreSQL 18, giống CI).
+
+```bash
+cd ../multition-infra
+cp .env.example .env
+docker compose -f compose.dev.yaml up -d postgres
+cd ../multition-api
+cp .env.example .env
+npm ci
+npm run db:generate       # sinh Prisma Client vào src/generated/prisma
+npm run db:migrate:prod   # prisma migrate deploy: áp dụng mọi migration lên DB trống
+npm run db:seed           # ghi dữ liệu demo, chạy lại bao nhiêu lần cũng cho cùng kết quả
+npm run db:drift          # kiểm tra DB đã migrate khớp schema.prisma: "No difference detected."
+```
+
+Dựng lại DB dev từ đầu, **xóa toàn bộ dữ liệu**: `npm run db:reset`. Lệnh chạy `prisma migrate reset --force` rồi seed. Khi agent AI gọi lệnh này, Prisma sẽ chặn để người dùng tự xác nhận.
+
+Seed từ chối chạy khi `NODE_ENV=production`, trừ khi đặt `SEED_DEMO=true`.
+
+## Bảng và ràng buộc
+
+Các cột thêm khi ánh xạ EERD và vài trường chưa khớp OpenAPI được ghi trong [EERD-CHANGES.md](EERD-CHANGES.md).
+
+`schema.prisma` có 11 bảng của EERD cho hồ sơ, CV, cuộc thi, đội, membership, bài tuyển và đơn. Tên bảng và cột trong DB dùng `snake_case`, còn Prisma Client dùng `camelCase`. Chat, hội thoại, tin nhắn, thông báo và `IdempotencyRecord` thuộc issue tiếp theo.
+
+Prisma không mô tả được CHECK, partial unique index và hàm SQL, nên các phần này viết tay ở cuối `migrations/*_discovery_schema/migration.sql`. `npm run db:drift` xác nhận Prisma không đòi xóa chúng.
+
+| Quy tắc nghiệp vụ | Ràng buộc trong DB |
+| --- | --- |
+| Một đơn cho mỗi người và mỗi bài, kể cả sau khi rút | `UNIQUE (post_id, applicant_id)` |
+| Một membership đang hiệu lực mỗi người trong mỗi cuộc thi | partial unique `(user_id, competition_id) WHERE ended_at IS NULL` |
+| Membership đúng cuộc thi của đội, theo đội khi gộp cuộc thi | FK ghép `(team_id, competition_id) → team` có `ON UPDATE CASCADE` |
+| Một trưởng đội đang hiệu lực mỗi đội | partial unique `(team_id) WHERE role='CAPTAIN' AND ended_at IS NULL` |
+| `CAPTAIN` sinh từ thao tác tạo đội, `MEMBER` sinh từ đúng một đơn | CHECK `team_membership_source`, `UNIQUE (application_id)` |
+| Không duyệt quá số suất | CHECK `0 <= slots_filled <= slots_total`. `FILLED` cần `slots_filled = slots_total`, `OPEN` cần còn suất |
+| `closedReason` có giá trị khi và chỉ khi `CLOSED`, `resolvedAt` NULL khi và chỉ khi `PENDING` | CHECK trên `application` |
+| CV đính kèm phải thuộc người nộp | FK ghép `(cv_id, applicant_id) → cv_document(cv_id, user_id)` |
+| Mỗi hồ sơ có tối đa một CV hiện hành, PDF ≤ 5.000.000 byte | partial unique `(user_id) WHERE retired_at IS NULL`, CHECK kích thước |
+| URL nguồn chuẩn hóa duy nhất trong `PENDING_VERIFICATION` và `VERIFIED` | partial unique `normalized_official_url` |
+| `MERGED` khi và chỉ khi có `merged_into_competition_id`, `REJECTED` khi và chỉ khi có `review_reason` | CHECK trên `competition` |
+| Lịch rảnh có đủ 3 trường hoặc để trống, giờ nằm trong 0–168 và min ≤ max | CHECK trên `user_profile` và `recruitment_post` |
+
+Các quy tắc sau còn do service kiểm tra trong giao dịch: đích của `MERGED` phải là `VERIFIED`; membership `MEMBER` trỏ tới đơn `ACCEPTED` của đúng người, thuộc bài của đúng đội; hạn mức `availableToPublish`; trạng thái hiệu lực `EXPIRED` (bài lưu `OPEN` có `closes_at <= now()`).
+
+### Điểm cần Hoàng dùng đúng
+
+- **`slotsFilled` là cột lưu**, không đếm lại từ đơn. Giao dịch duyệt phải khóa dòng bài (`SELECT … FOR UPDATE`), tăng `slots_filled`, và nếu đủ suất thì chuyển `status = 'FILLED'` trong cùng câu `UPDATE`. Nếu không, CHECK sẽ trả lỗi `23514`. Hai lượt duyệt tranh suất cuối không thể cùng thành công.
+- **URL cuộc thi**: mọi chỗ ghi `officialUrl` (đề xuất khi đăng bài, admin sửa) phải ghi kèm `normalizedOfficialUrl = normalizeOfficialUrl(url)` từ `src/lib/competition-url.ts`. Lỗi `23505` trên index `competition_active_official_url_key` tương ứng `409 COMPETITION_ALREADY_EXISTS`.
+- **Tìm theo `q`**: dùng hàm SQL `multition_search_fold(text)` để bỏ dấu tiếng Việt (gồm đ → d) và chữ hoa, ví dụ `multition_search_fold(c.title) LIKE '%' || multition_search_fold($1) || '%'`. Escape `%`, `_` và `\` trong `$1` trước khi ghép.
+- **Đọc cuộc thi của bài qua đội**: `recruitment_post → team → competition`. Bài và đơn không lưu `competition_id` nên gộp cuộc thi chỉ cần cập nhật `team.competition_id`.
+- **Kỹ năng và minh chứng có `position`** để trả mảng theo thứ tự người dùng nhập. Sắp theo `position`.
+- Ánh xạ lỗi DB: `23505` là unique (`APPLICATION_EXISTS`, `ALREADY_IN_TEAM`…), `23514` là CHECK, `23503` là FK.
+
+## ID demo
+
+Mẫu ID là `<loại>000000-0000-4000-8000-<số thứ tự 12 chữ số>`. Các loại gồm `a1` hồ sơ, `c1` cuộc thi, `d1` đội, `d2` membership, `b1` bài tuyển, `e1` đơn, `f1` minh chứng và `cf` CV. Trong code, import `DEMO_IDS` từ `prisma/demo-data.ts`.
+
+### Cuộc thi
+
+| ID | Cuộc thi | Trạng thái | Nổi bật | Dùng để kiểm tra |
+| --- | --- | --- | --- | --- |
+| `c1000000-0000-4000-8000-000000000001` | ICPC | VERIFIED | có | Home, tab Cuộc thi, quy mô 3–3 |
+| `c1000000-0000-4000-8000-000000000002` | Imagine Cup | VERIFIED | có | Chi tiết có hai đội đang tuyển: Nova và Orbit |
+| `c1000000-0000-4000-8000-000000000003` | Hult Prize | VERIFIED | có | Lĩnh vực `BUSINESS` |
+| `c1000000-0000-4000-8000-000000000004` | NASA Space Apps Challenge | VERIFIED | không | Không có trên Home (`featured=false`), bài đã quá hạn |
+| `c1000000-0000-4000-8000-000000000005` | Cuộc thi Ý tưởng Xanh Sinh viên 2027 | PENDING_VERIFICATION | không | Endpoint danh mục trả `404`, bài vẫn lên Search, duyệt trả `COMPETITION_NOT_VERIFIED` |
+| `c1000000-0000-4000-8000-000000000006` | Winter Code Jam 2027 | REJECTED | không | Bài `CLOSED` với `COMPETITION_REJECTED` |
+| `c1000000-0000-4000-8000-000000000007` | ICPC Vietnam 2027 | MERGED → ICPC | không | Trùng URL chuẩn hóa với ICPC mà không vi phạm unique |
+
+Thời hạn, quy mô đội và mô tả của các cuộc thi thật là giá trị demo. Đối chiếu nguồn chính thức trước khi demo công khai. Cuộc thi đề xuất dùng domain `example.org`.
+
+### Đội và bài tuyển
+
+| Đội · ID | Cuộc thi | Thành viên / mục tiêu | Bài | Trạng thái lưu | Hạn mức đăng thêm |
+| --- | --- | --- | --- | --- | --- |
+| Nova `d1…001` | Imagine Cup | 3/4 (Bình trưởng đội, Chi, Dũng) | `b1…001` Backend developer, 2/2 suất | FILLED | **0** (ví dụ Nova của đặc tả) |
+| | | | `b1…002` Mobile developer, 0/1 suất | OPEN | |
+| Orbit `d1…002` | Imagine Cup | 1/3 (Hà) | `b1…003` UI/UX designer, 0/2 suất | OPEN | 0 |
+| Lá Xanh `d1…003` | Ý tưởng Xanh (chờ xác minh) | 1/3 (Khánh) | `b1…004` Thiết kế đồ họa, 0/2 suất | OPEN | 0 |
+| Sao Mai `d1…004` | Winter Code Jam (từ chối) | 1/3 (Minh) | `b1…005` Lập trình viên web | CLOSED · `COMPETITION_REJECTED` | 2 |
+| Bitwise `d1…005` | ICPC | 1/3 (Ngọc; Đạt đã rời) | `b1…006` Giải thuật, 1/1 suất | FILLED | 0 |
+| | | | `b1…007` Lập trình thi đấu C++, 0/2 suất | OPEN | |
+| Gieo `d1…006` | Hult Prize | 1/4 (Phương) | `b1…008` Phân tích tài chính, 0/2 suất | OPEN | 1 |
+| Đom Đóm `d1…007` | Space Apps | 1/4 (Sơn) | `b1…009` Phân tích dữ liệu vệ tinh, `closesAt` 2026-12-01 | OPEN, **hiệu lực EXPIRED** | 3 |
+
+`…` viết tắt cho `000000-0000-4000-8000-000000000`. Ví dụ `b1…002` = `b1000000-0000-4000-8000-000000000002`.
+
+### Hồ sơ và đơn
+
+| Người · ID | Vai trò trong kịch bản |
+| --- | --- |
+| Nguyễn Minh An `a1…001` | Ứng viên chính. Đơn `e1…004` vào Nova (PENDING, chia sẻ CV `cf…001`), `e1…006` vào Orbit (PENDING), `e1…010` vào Gieo (WITHDRAWN, nộp lại → `APPLICATION_EXISTS`). Có một CV hiện hành và một CV đã thay. Khi duyệt An vào Nova, Nova đủ 4/4, bài `b1…002` sang FILLED, đơn của Giang đóng với `POST_FILLED`, đơn Orbit của An đóng với `ALREADY_IN_TEAM`. |
+| Lê Thanh Bình `a1…002` | Trưởng đội Nova. |
+| Phạm Bảo Chi `a1…003`, Hoàng Đức Dũng `a1…004` | Thành viên Nova từ đơn `e1…001`, `e1…002` (ACCEPTED). |
+| Vũ Thu Giang `a1…005` | Đơn `e1…005` vào Nova (PENDING), `e1…008` vào Sao Mai (CLOSED · `COMPETITION_REJECTED`). |
+| Đặng Ngọc Hà `a1…006` | Trưởng đội Orbit. |
+| Bùi Gia Khánh `a1…007` | Trưởng đội Lá Xanh (cuộc thi chờ xác minh). |
+| Đỗ Mai Linh `a1…008` | Đơn `e1…007` vào Lá Xanh (PENDING). Duyệt đơn này trả `COMPETITION_NOT_VERIFIED`. |
+| Ngô Quang Minh `a1…009` | Trưởng đội Sao Mai. |
+| Trịnh Bảo Ngọc `a1…010` | Trưởng đội Bitwise. |
+| Lý Hoài Phương `a1…011` | Trưởng đội Gieo. |
+| Châu Văn Sơn `a1…012` | Trưởng đội Đom Đóm. |
+| Mạc Tiến Đạt `a1…013` | Bị từ chối ở Nova (`e1…003`). Đã vào Bitwise (`e1…009` ACCEPTED, membership `d2…008`) rồi rời đội. Đơn `e1…011` vào Đom Đóm vẫn PENDING trên bài đã hết hạn, nên khi xử lý sẽ đóng với `POST_EXPIRED`. |
+
+`userId` demo không trùng `sub` của tài khoản Supabase thật. Khi có bộ tài khoản dev/test của Bảo Anh, ghép bằng cách thêm hồ sơ có `userId = sub`, hoặc dùng cơ chế giả lập người gọi trong test.
+
+`objectKey` của CV demo chưa có tệp trên R2, nên link tải lỗi cho tới khi upload tệp mẫu.
+
+## Kiểm chứng
+
+`test/database-schema.test.ts` chạy khi có `DATABASE_URL`. Test tự seed (idempotent), kiểm tra danh mục chỉ gồm `VERIFIED`, đọc bài theo cuộc thi qua đội, hạn mức Nova 3/4, lịch sử của thành viên đã rời, tìm kiếm bỏ dấu và từng ràng buộc trong bảng trên. Các ca vi phạm chạy trong giao dịch và luôn rollback.
