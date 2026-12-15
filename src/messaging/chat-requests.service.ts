@@ -7,7 +7,7 @@ import { ApiProblem } from '../http/api-problem.js';
 import { createCursorPage } from '../http/cursor-page.js';
 import { hashJsonPayload, IdempotencyService } from '../idempotency/idempotency.service.js';
 import { recordNotifications } from '../notifications/record-notifications.js';
-import type { ListChatRequestsQuery, SendChatRequestDto } from './dto.js';
+import type { ChatRequestDecision, ListChatRequestsQuery, SendChatRequestDto } from './dto.js';
 import { chatRequestInclude, toChatRequest, type ChatRequest, type ChatRequestPage } from './mappers.js';
 
 const ignoreCooldownMs = 24 * 60 * 60 * 1000;
@@ -135,6 +135,55 @@ export class ChatRequestsService {
     });
     if (!row) throw notFound();
     return toChatRequest(row);
+  }
+
+  /**
+   * Người nhận chấp nhận, bỏ qua hoặc chặn. UPDATE có điều kiện `decision IS NULL` giữ khóa dòng nên hai lần bấm
+   * đồng thời được xếp hàng: lần sau đọc kết quả đã ghi, cùng quyết định trả 200, khác quyết định trả 409.
+   */
+  async decide(userId: string, id: string, decision: ChatRequestDecision): Promise<ChatRequest> {
+    return this.database.$transaction(async (tx) => {
+      const request = await tx.chatRequest.findFirst({
+        where: { id, OR: [{ senderId: userId }, { recipientId: userId }] },
+        select: { senderId: true, recipientId: true, openingText: true },
+      });
+      if (!request) throw notFound();
+      if (request.recipientId !== userId) {
+        throw new ApiProblem({
+          status: 403, code: 'FORBIDDEN', title: 'Forbidden', detail: 'Only the recipient can decide on this chat request.',
+        });
+      }
+
+      const decidedAt = new Date();
+      const { count } = await tx.chatRequest.updateMany({ where: { id, decision: null }, data: { decision, decidedAt } });
+      if (count === 0) {
+        const current = await tx.chatRequest.findUniqueOrThrow({ where: { id }, include: chatRequestInclude });
+        if (current.decision !== decision) {
+          throw new ApiProblem({
+            status: 409, code: 'CHAT_REQUEST_NOT_PENDING', title: 'Chat request already decided',
+            detail: 'Reload the chat request to see the recorded decision.',
+            resource: { kind: 'CHAT_REQUEST', id },
+          });
+        }
+        return toChatRequest(current);
+      }
+
+      if (decision === 'ACCEPT') {
+        const conversation = await tx.conversation.create({ data: { kind: 'DIRECT', createdAt: decidedAt } });
+        await tx.directConversation.create({ data: { conversationId: conversation.id, requestId: id } });
+        // Lời mở đầu đã có thông báo CHAT_REQUEST_RECEIVED, nên không tạo MESSAGE_RECEIVED cho bản sao này.
+        await tx.message.create({
+          data: {
+            conversationId: conversation.id, senderId: request.senderId, text: request.openingText,
+            openingRequestId: id, createdAt: decidedAt,
+          },
+        });
+        await recordNotifications(tx, [{
+          recipientId: request.senderId, actorId: userId, type: 'CHAT_REQUEST_ACCEPTED', chatRequestId: id,
+        }]);
+      }
+      return toChatRequest(await tx.chatRequest.findUniqueOrThrow({ where: { id }, include: chatRequestInclude }));
+    });
   }
 
   async list(userId: string, query: ListChatRequestsQuery): Promise<ChatRequestPage> {

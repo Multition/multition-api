@@ -1,11 +1,11 @@
-import { Body, Controller, Get, Headers, Inject, Param, ParseUUIDPipe, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, Inject, Param, ParseUUIDPipe, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 
 import { ProfileRequiredGuard } from '../auth/profile-required.guard.js';
 import { SupabaseAuthGuard, type AuthenticatedRequest } from '../auth/supabase-auth.guard.js';
 import { ChatRequestsService } from './chat-requests.service.js';
-import { ListChatRequestsQuery, SendChatRequestDto } from './dto.js';
+import { ChatRequestDecisionDto, ListChatRequestsQuery, SendChatRequestDto } from './dto.js';
 import type { ChatRequest, ChatRequestPage } from './mappers.js';
 
 @ApiTags('Messaging')
@@ -39,5 +39,16 @@ export class ChatRequestsController {
   @ApiOperation({ operationId: 'getChatRequest', summary: 'View a direct chat request and its current state' })
   get(@Req() request: AuthenticatedRequest, @Param('requestId', ParseUUIDPipe) requestId: string): Promise<ChatRequest> {
     return this.chatRequests.get(request.auth.userId, requestId);
+  }
+
+  @Post(':requestId/decision')
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'decideChatRequest', summary: 'Accept, ignore or block a chat request' })
+  decide(
+    @Req() request: AuthenticatedRequest,
+    @Param('requestId', ParseUUIDPipe) requestId: string,
+    @Body() body: ChatRequestDecisionDto,
+  ): Promise<ChatRequest> {
+    return this.chatRequests.decide(request.auth.userId, requestId, body.decision);
   }
 }

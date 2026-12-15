@@ -38,3 +38,11 @@ export class ListChatRequestsQuery extends PageQuery {
   @IsIn(chatRequestStatuses)
   status?: (typeof chatRequestStatuses)[number];
 }
+
+export const chatRequestDecisions = ['ACCEPT', 'IGNORE', 'BLOCK'] as const;
+export type ChatRequestDecision = (typeof chatRequestDecisions)[number];
+
+export class ChatRequestDecisionDto {
+  @IsIn(chatRequestDecisions)
+  decision!: ChatRequestDecision;
+}
