@@ -8,6 +8,7 @@ import {
 } from '../generated/prisma/client.js';
 import type { ApplicationClosedReason } from '../generated/prisma/enums.js';
 import { ApiProblem } from '../http/api-problem.js';
+import { recordNotifications } from '../notifications/record-notifications.js';
 import type { UpdateRecruitmentPostDto } from './dto/update-recruitment-post.dto.js';
 import { postInclude, toPost } from './recruitment-post.mapper.js';
 
@@ -122,7 +123,7 @@ export class RecruitmentPostManagementService {
           where: { id: postId },
           data: { status: 'CLOSED', updatedAt: now },
         });
-        await this.closePendingApplications(tx, postId, 'POST_CLOSED', now, now, userId);
+        await this.closePendingApplications(tx, postId, 'POST_CLOSED', now, userId);
         return { body: await this.getManagedPost(tx, postId, now) };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
@@ -174,7 +175,7 @@ export class RecruitmentPostManagementService {
       where: { id: postId },
       data: { status: 'EXPIRED', updatedAt: now },
     });
-    await this.closePendingApplications(tx, postId, 'POST_EXPIRED', closesAt, now, null);
+    await this.closePendingApplications(tx, postId, 'POST_EXPIRED', closesAt, null);
   }
 
   private async checkSeatAllowance(
@@ -218,7 +219,6 @@ export class RecruitmentPostManagementService {
     postId: string,
     reason: ApplicationClosedReason,
     resolvedAt: Date,
-    now: Date,
     actorId: string | null,
   ) {
     // RETURNING limits notifications to the applications this transaction actually resolved.
@@ -228,16 +228,15 @@ export class RecruitmentPostManagementService {
        WHERE post_id = ${postId}::uuid AND status = 'PENDING'
        RETURNING application_id AS id, applicant_id AS "applicantId"
     `);
-    await tx.notification.createMany({
-      data: applications.map((application) => ({
+    await recordNotifications(
+      tx,
+      applications.map((application) => ({
         recipientId: application.applicantId,
         actorId,
-        type: 'APPLICATION_CLOSED',
+        type: 'APPLICATION_CLOSED' as const,
         applicationId: application.id,
-        createdAt: now,
       })),
-      skipDuplicates: true,
-    });
+    );
   }
 
   private async getManagedPost(
