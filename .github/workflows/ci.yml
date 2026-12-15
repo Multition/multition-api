@@ -4,6 +4,14 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
   verify:
@@ -36,3 +44,57 @@ jobs:
       - run: npm run db:migrate:prod
       - run: npm test
       - run: npm run build
+
+  images:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and smoke-test images
+        run: |
+          docker build --target runtime --build-arg "APP_REVISION=$GITHUB_SHA" -t "multition-api:$GITHUB_SHA" .
+          docker build --target migrate -t "multition-migrate:$GITHUB_SHA" .
+          bash scripts/smoke-images.sh "multition-api:$GITHUB_SHA" "multition-migrate:$GITHUB_SHA" "$GITHUB_SHA"
+      - name: Export verified images
+        if: github.ref == 'refs/heads/main' && vars.API_DEPLOY_ENABLED == 'true'
+        run: docker save "multition-api:$GITHUB_SHA" "multition-migrate:$GITHUB_SHA" | gzip -1 > "$RUNNER_TEMP/multition-images.tgz"
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main' && vars.API_DEPLOY_ENABLED == 'true'
+        with:
+          name: verified-api-images
+          path: ${{ runner.temp }}/multition-images.tgz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && vars.API_DEPLOY_ENABLED == 'true'
+    needs: images
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: multition-api-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-api-images
+          path: ${{ runner.temp }}
+      - run: docker load --input "$RUNNER_TEMP/multition-images.tgz"
+      - name: Authenticate to AWS using GitHub OIDC
+        uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Publish and deploy verified images
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+          EC2_INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+          API_BASE_URL: ${{ vars.API_BASE_URL }}
+        run: bash scripts/release-aws.sh

@@ -19,6 +19,9 @@ describe('Multition API', () => {
   it('reports service health', async () => {
     const response = await request(app.getHttpServer()).get('/health').expect(200);
     expect(response.body).toMatchObject({ status: 'ok', service: 'multition-api' });
+    expect(response.headers['x-multition-revision']).toBe(process.env.APP_REVISION ?? 'development');
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.headers['x-request-id']).toMatch(/^[a-f0-9-]{36}$/);
   });
 
   it('returns a JSON 404 for unknown routes', async () => {
