@@ -36,8 +36,22 @@ export async function createApp() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, new ExpressAdapter());
   app.disable('x-powered-by');
   app.use(helmet());
-  app.enableCors({ origin: env.CORS_ORIGIN.split(',').map((origin) => origin.trim()) });
-  app.use(pinoHttp({ logger, genReqId: () => randomUUID() }));
+  app.enableCors({
+    origin: env.CORS_ORIGIN.split(',').map((origin) => origin.trim()),
+    exposedHeaders: ['X-Request-ID'],
+  });
+  app.use(pinoHttp({
+    logger,
+    genReqId: (_request, response) => {
+      const requestId = randomUUID();
+      response.setHeader('X-Request-ID', requestId);
+      return requestId;
+    },
+    serializers: {
+      req: (request) => ({ id: request.id, method: request.method, path: request.url?.split('?')[0] }),
+      res: (response) => ({ statusCode: response.statusCode }),
+    },
+  }));
   app.useGlobalFilters(new NotFoundFilter());
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
   SwaggerModule.setup('api-docs', app, () => createOpenApi(app));
