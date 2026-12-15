@@ -4,12 +4,13 @@ import type { Response } from 'express';
 
 import { ProfileRequiredGuard } from '../auth/profile-required.guard.js';
 import { SupabaseAuthGuard, type AuthenticatedRequest } from '../auth/supabase-auth.guard.js';
+import { hashJsonPayload } from '../idempotency/idempotency.service.js';
 import { ChatRequestsService } from './chat-requests.service.js';
 import { chatRequestDirections, ChatRequestDecisionDto, chatRequestStatuses, ListChatRequestsQuery, SendChatRequestDto } from './dto.js';
 import type { ChatRequest, ChatRequestPage } from './mappers.js';
 import {
   ApiCreatedOrReplayed, ApiEnumQuery, ApiIdempotencyKey, ApiJsonBody, ApiPageQuery, ApiProblems, ApiUuidPath,
-  chatRequestDecisionBody, sendChatRequestBody,
+  chatRequestDecisionBody, chatRequestPageSchema, chatRequestSchema, sendChatRequestBody,
 } from './swagger.js';
 
 @ApiTags('Messaging')
@@ -24,7 +25,7 @@ export class ChatRequestsController {
   @ApiEnumQuery('direction', chatRequestDirections, 'RECEIVED')
   @ApiEnumQuery('status', chatRequestStatuses)
   @ApiPageQuery()
-  @ApiOkResponse({ description: 'Page of requests and their opening messages.' })
+  @ApiOkResponse({ description: 'Page of requests and their opening messages.', schema: chatRequestPageSchema })
   @ApiProblems(400, 403, 422)
   list(@Req() request: AuthenticatedRequest, @Query() query: ListChatRequestsQuery): Promise<ChatRequestPage> {
     return this.chatRequests.list(request.auth.userId, query);
@@ -34,7 +35,9 @@ export class ChatRequestsController {
   @ApiOperation({ operationId: 'sendChatRequest', summary: 'Send the first message as a direct chat request' })
   @ApiIdempotencyKey()
   @ApiJsonBody(sendChatRequestBody)
-  @ApiCreatedOrReplayed('Chat request sent.')
+  @ApiCreatedOrReplayed(chatRequestSchema, 'Chat request sent.', {
+    Location: { description: 'Relative URL of the new chat request.', schema: { type: 'string', format: 'uri-reference' } },
+  })
   @ApiProblems(400, 403, 404, 409, 422)
   async send(
     @Req() request: AuthenticatedRequest,
@@ -42,7 +45,7 @@ export class ChatRequestsController {
     @Body() body: SendChatRequestDto,
     @Res({ passthrough: true }) response: Response,
   ): Promise<ChatRequest> {
-    const result = await this.chatRequests.send(request.auth.userId, request.path, key, body);
+    const result = await this.chatRequests.send(request.auth.userId, key, body, hashJsonPayload(request.body));
     response.status(result.status);
     if (result.status === 201) response.setHeader('Location', `/v1/chat-requests/${result.body.id}`);
     return result.body;
@@ -51,7 +54,7 @@ export class ChatRequestsController {
   @Get(':requestId')
   @ApiOperation({ operationId: 'getChatRequest', summary: 'View a direct chat request and its current state' })
   @ApiUuidPath('requestId')
-  @ApiOkResponse({ description: 'Chat request.' })
+  @ApiOkResponse({ description: 'Chat request.', schema: chatRequestSchema })
   @ApiProblems(400, 403, 404)
   get(@Req() request: AuthenticatedRequest, @Param('requestId', ParseUUIDPipe) requestId: string): Promise<ChatRequest> {
     return this.chatRequests.get(request.auth.userId, requestId);
@@ -62,7 +65,10 @@ export class ChatRequestsController {
   @ApiOperation({ operationId: 'decideChatRequest', summary: 'Accept, ignore or block a chat request' })
   @ApiUuidPath('requestId')
   @ApiJsonBody(chatRequestDecisionBody)
-  @ApiOkResponse({ description: 'Resolved request. Accepted requests include the direct conversation ID.' })
+  @ApiOkResponse({
+    description: 'Resolved request. Accepted requests include the direct conversation ID.',
+    schema: chatRequestSchema,
+  })
   @ApiProblems(400, 403, 404, 409, 422)
   decide(
     @Req() request: AuthenticatedRequest,

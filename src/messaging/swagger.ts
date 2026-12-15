@@ -1,7 +1,10 @@
 import { applyDecorators } from '@nestjs/common';
 import { ApiBody, ApiHeader, ApiParam, ApiQuery, ApiResponse } from '@nestjs/swagger';
 
+import type { ApiResponseOptions, SchemaObject } from '@nestjs/swagger';
+
 import { problemSchema } from '../http/problem.schema.js';
+import { chatRequestStatuses, conversationKinds } from './dto.js';
 
 const problemDescriptions: Record<number, string> = {
   400: 'Malformed request, path ID, cursor or missing Idempotency-Key.',
@@ -31,10 +34,14 @@ export function ApiIdempotencyKey() {
 }
 
 /** 201 khi tạo mới, 200 khi gửi lại cùng key và payload. */
-export function ApiCreatedOrReplayed(description: string) {
+export function ApiCreatedOrReplayed(
+  schema: SchemaObject,
+  description: string,
+  headers?: ApiResponseOptions['headers'],
+) {
   return applyDecorators(
-    ApiResponse({ status: 201, description }),
-    ApiResponse({ status: 200, description: 'Earlier successful request replayed with its current state.' }),
+    ApiResponse({ status: 201, description, schema, headers }),
+    ApiResponse({ status: 200, description: 'Earlier successful request replayed with its current state.', schema }),
   );
 }
 
@@ -64,6 +71,82 @@ const messageText = {
   type: 'string', minLength: 1, maxLength: 2000,
   description: 'Plain text, trimmed before validation. Whitespace-only text is invalid.',
 } as const;
+
+const uuid: SchemaObject = { type: 'string', format: 'uuid' };
+const nullableUuid: SchemaObject = { type: ['string', 'null'], format: 'uuid' };
+const timestamp: SchemaObject = { type: 'string', format: 'date-time', pattern: 'Z$' };
+const userSummary: SchemaObject = {
+  type: 'object',
+  required: ['id', 'displayName', 'avatarUrl'],
+  properties: {
+    id: uuid,
+    displayName: { type: 'string' },
+    avatarUrl: { type: ['string', 'null'], format: 'uri' },
+  },
+};
+const teamReference: SchemaObject = {
+  type: 'object',
+  required: ['id', 'name'],
+  properties: {
+    id: uuid,
+    name: { type: 'string' },
+  },
+};
+
+export const chatRequestSchema: SchemaObject = {
+  type: 'object',
+  required: ['id', 'sender', 'recipient', 'text', 'recruitmentPostId', 'status', 'conversationId', 'createdAt'],
+  properties: {
+    id: uuid,
+    sender: userSummary,
+    recipient: userSummary,
+    text: messageText,
+    recruitmentPostId: nullableUuid,
+    status: { type: 'string', enum: [...chatRequestStatuses] },
+    conversationId: nullableUuid,
+    createdAt: timestamp,
+  },
+};
+
+export const messageSchema: SchemaObject = {
+  type: 'object',
+  required: ['id', 'conversationId', 'sender', 'text', 'createdAt'],
+  properties: {
+    id: uuid,
+    conversationId: uuid,
+    sender: userSummary,
+    text: messageText,
+    createdAt: timestamp,
+  },
+};
+
+export const conversationSchema: SchemaObject = {
+  type: 'object',
+  required: ['id', 'kind', 'team', 'peer', 'lastMessage', 'updatedAt'],
+  properties: {
+    id: uuid,
+    kind: { type: 'string', enum: [...conversationKinds] },
+    team: { anyOf: [teamReference, { type: 'null' }] },
+    peer: { anyOf: [userSummary, { type: 'null' }] },
+    lastMessage: { anyOf: [messageSchema, { type: 'null' }] },
+    updatedAt: timestamp,
+  },
+};
+
+function pageOf(schema: SchemaObject): SchemaObject {
+  return {
+    type: 'object',
+    required: ['items', 'nextCursor'],
+    properties: {
+      items: { type: 'array', items: schema },
+      nextCursor: { type: ['string', 'null'] },
+    },
+  };
+}
+
+export const chatRequestPageSchema = pageOf(chatRequestSchema);
+export const conversationPageSchema = pageOf(conversationSchema);
+export const messagePageSchema = pageOf(messageSchema);
 
 /*
  * Example lấy từ seed demo (prisma/SEED.md) để "Try it out" trên Swagger chạy được ngay với dữ liệu local:

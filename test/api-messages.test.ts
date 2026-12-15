@@ -22,17 +22,18 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('messages API', () => {
   }
 
   beforeAll(async () => {
-    api = await startApi();
+    api = await startApi({ seedDemo: true });
     [a, b, c] = await createProfiles(api.database, 3, 'Messages') as [string, string, string];
     abConversation = await openChat(a, b, 'Lời mở đầu A–B');
     acConversation = await openChat(a, c, 'Lời mở đầu A–C');
-  });
+  }, 30_000);
 
   afterAll(async () => {
+    if (!api) return;
     try {
       await cleanupProfiles(api.database, [a, b, c]);
     } finally {
-      await api?.close();
+      await api.close();
     }
   });
 
@@ -52,12 +53,12 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('messages API', () => {
     expect(await messageNotifications(b)).toBe(1);
     expect(await messageNotifications(a)).toBe(0);
 
-    const replay = await sendMessage(a, abConversation, '  chào  ', key);
+    const replay = await sendMessage(a, abConversation.toUpperCase(), '  chào  ', key);
     expect(replay.status).toBe(200);
     expect(replay.body.id).toBe(first.body.id);
     expect(await messageNotifications(b)).toBe(1);
 
-    const reused = await sendMessage(a, abConversation, 'khác', key);
+    const reused = await sendMessage(a, abConversation, 'chào', key);
     expect(reused.status).toBe(409);
     expect(reused.body.code).toBe('IDEMPOTENCY_KEY_REUSED');
 

@@ -8,11 +8,14 @@ import 'dotenv/config';
 import { randomUUID } from 'node:crypto';
 
 import type { INestApplication } from '@nestjs/common';
+import { PrismaPg } from '@prisma/adapter-pg';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import request from 'supertest';
 import { vi } from 'vitest';
 
+import { seedDemoData } from '../../prisma/demo-seed.js';
 import type { DatabaseService } from '../../src/database.service.js';
+import { PrismaClient } from '../../src/generated/prisma/client.js';
 
 const projectUrl = 'https://multition-api-test.supabase.co';
 const issuer = `${projectUrl}/auth/v1`;
@@ -20,7 +23,7 @@ const keyId = 'local-api-test';
 
 export type TestApi = Awaited<ReturnType<typeof startApi>>;
 
-export async function startApi() {
+export async function startApi({ seedDemo = false } = {}) {
   vi.stubEnv('SUPABASE_URL', projectUrl);
   vi.stubEnv('ADMIN_USER_IDS', '');
   vi.stubEnv('LOG_LEVEL', 'silent');
@@ -31,8 +34,21 @@ export async function startApi() {
   const { createApp } = await import('../../src/app.js');
   const { DatabaseService: DatabaseProvider } = await import('../../src/database.service.js');
   const app: INestApplication = await createApp();
-  await app.listen(0, '127.0.0.1');
   const database = app.get<DatabaseService>(DatabaseProvider);
+  try {
+    if (seedDemo) {
+      const seedClient = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }) });
+      try {
+        await seedDemoData(seedClient);
+      } finally {
+        await seedClient.$disconnect();
+      }
+    }
+    await app.listen(0, '127.0.0.1');
+  } catch (error) {
+    await close();
+    throw error;
+  }
 
   async function tokenFor(userId: string) {
     return new SignJWT({

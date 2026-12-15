@@ -17,16 +17,17 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('chat requests API', () => {
   let pendingId: string;
 
   beforeAll(async () => {
-    api = await startApi();
+    api = await startApi({ seedDemo: true });
     const ids = await createProfiles(api.database, 4, 'Chat request');
     [a, b, c, d] = ids as [string, string, string, string];
-  });
+  }, 30_000);
 
   afterAll(async () => {
+    if (!api) return;
     try {
       await cleanupProfiles(api.database, [a, b, c, d]);
     } finally {
-      await api?.close();
+      await api.close();
     }
   });
 
@@ -56,7 +57,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('chat requests API', () => {
     });
     pendingId = first.body.id;
 
-    const replay = await send(a, body, key);
+    const replay = await api.as(a).post('/v1/chat-requests/', { text: body.text, recipientId: body.recipientId }, key);
     expect(replay.status).toBe(200);
     expect(replay.body.id).toBe(pendingId);
 
@@ -65,7 +66,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('chat requests API', () => {
       expect.objectContaining({ type: 'CHAT_REQUEST_RECEIVED', actorId: a, chatRequestId: pendingId, readAt: null }),
     ]);
 
-    const reused = await send(a, { ...body, text: 'Nội dung khác' }, key);
+    const reused = await send(a, { ...body, text: body.text.trim() }, key);
     expect(reused.status).toBe(409);
     expect(reused.body.code).toBe('IDEMPOTENCY_KEY_REUSED');
   });
@@ -104,12 +105,13 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('chat requests API', () => {
   });
 
   it('validates the recipient, the post and the text', async () => {
-    const self = await send(a, { recipientId: a, text: 'Hi' });
+    const self = await send(a, { recipientId: a.toUpperCase(), text: 'Hi' });
     expect(self.status).toBe(422);
     expect(self.body.errors).toEqual([expect.objectContaining({ field: 'recipientId' })]);
 
     expect((await send(a, { recipientId: randomUUID(), text: 'Hi' })).status).toBe(404);
     expect((await send(a, { recipientId: c, text: 'Hi', recruitmentPostId: randomUUID() })).status).toBe(404);
+    expect((await send(a, { recipientId: c, text: 'Hi', recruitmentPostId: null })).status).toBe(422);
 
     const blank = await send(a, { recipientId: c, text: '   ' });
     expect(blank.status).toBe(422);

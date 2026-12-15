@@ -2,7 +2,7 @@ import 'dotenv/config';
 
 import { randomUUID } from 'node:crypto';
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { DEMO_IDS as ID } from '../prisma/demo-data.js';
 import { startApi, type TestApi } from './helpers/api.js';
@@ -13,8 +13,12 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('conversations API (seed, read
   let api: TestApi;
 
   beforeAll(async () => {
-    api = await startApi();
-  });
+    const url = new URL(process.env.DATABASE_URL!);
+    const options = url.searchParams.get('options');
+    url.searchParams.set('options', [options, '-c timezone=Asia/Ho_Chi_Minh'].filter(Boolean).join(' '));
+    vi.stubEnv('DATABASE_URL', url.href);
+    api = await startApi({ seedDemo: true });
+  }, 30_000);
 
   afterAll(async () => {
     await api?.close();
@@ -32,7 +36,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('conversations API (seed, read
       peer: { id: ID.users.binh, displayName: expect.any(String) },
       lastMessage: {
         id: ID.messages.linhBinhReply, conversationId: ID.conversations.linhBinhDirect,
-        sender: { id: ID.users.binh }, createdAt: expect.stringMatching(/Z$/),
+        sender: { id: ID.users.binh }, createdAt: '2026-12-10T02:05:00.000Z',
       },
     });
     expect(direct.updatedAt).toBe(direct.lastMessage.createdAt);
@@ -53,15 +57,19 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('conversations API (seed, read
     const times = full.map((item) => item.updatedAt);
     expect([...times].sort().reverse()).toEqual(times);
 
+    const fullIds = full.map((item) => item.id);
     const paged: string[] = [];
     let cursor: string | null = null;
     do {
       const response = await list(ID.users.binh, `?limit=1${cursor ? `&cursor=${cursor}` : ''}`);
       expect(response.status).toBe(200);
-      paged.push(...response.body.items.map((item: ConversationItem) => item.id));
+      const items = response.body.items as ConversationItem[];
+      expect(items.map((item) => item.id)).toEqual(fullIds.slice(paged.length, paged.length + 1));
+      paged.push(...items.map((item) => item.id));
       cursor = response.body.nextCursor;
+      if (cursor) expect(paged.length).toBeLessThan(full.length);
     } while (cursor);
-    expect(paged).toEqual(full.map((item) => item.id));
+    expect(paged).toEqual(fullIds);
   });
 
   it('hides a team chat from a member who left', async () => {

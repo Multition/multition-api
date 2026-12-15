@@ -97,32 +97,49 @@ describe('Multition API', () => {
     expect(example('/v1/conversations/{conversationId}/messages')).toEqual({ text: expect.any(String) });
   });
 
-  it('documents the messaging endpoints with retry keys and problem responses', async () => {
+  it('documents messaging payloads, retry keys and problem responses', async () => {
     const response = await request(app.getHttpServer()).get('/api-docs-json').expect(200);
     const problem = { content: { 'application/problem+json': { schema: { type: 'object' } } } };
+    const json = (...required: string[]) => ({
+      content: { 'application/json': { schema: { type: 'object', required: expect.arrayContaining(required) } } },
+    });
+    const page = json('items', 'nextCursor');
+    const chatRequest = json('sender', 'recipient', 'status', 'conversationId');
+    const conversation = json('kind', 'team', 'peer', 'lastMessage', 'updatedAt');
+    const message = json('id', 'conversationId', 'sender', 'text', 'createdAt');
     const idempotencyKey = expect.arrayContaining([
       expect.objectContaining({ name: 'Idempotency-Key', in: 'header', required: true }),
     ]);
     expect(response.body.paths).toMatchObject({
       '/v1/chat-requests': {
-        get: { operationId: 'listChatRequests', tags: ['Messaging'], security: [{ SupabaseBearer: [] }] },
-        post: { operationId: 'sendChatRequest', parameters: idempotencyKey, responses: { 201: {}, 200: {}, 409: problem } },
+        get: {
+          operationId: 'listChatRequests', tags: ['Messaging'], security: [{ SupabaseBearer: [] }],
+          responses: { 200: page },
+        },
+        post: {
+          operationId: 'sendChatRequest', parameters: idempotencyKey,
+          responses: {
+            201: { ...chatRequest, headers: { Location: { schema: { type: 'string' } } } },
+            200: chatRequest,
+            409: problem,
+          },
+        },
       },
-      '/v1/chat-requests/{requestId}': { get: { operationId: 'getChatRequest', responses: { 404: problem } } },
+      '/v1/chat-requests/{requestId}': { get: { operationId: 'getChatRequest', responses: { 200: chatRequest, 404: problem } } },
       '/v1/chat-requests/{requestId}/decision': {
-        post: { operationId: 'decideChatRequest', responses: { 200: {}, 403: problem, 409: problem } },
+        post: { operationId: 'decideChatRequest', responses: { 200: chatRequest, 403: problem, 409: problem } },
       },
-      '/v1/conversations': { get: { operationId: 'listConversations' } },
-      '/v1/conversations/{conversationId}': { get: { operationId: 'getConversation', responses: { 404: problem } } },
+      '/v1/conversations': { get: { operationId: 'listConversations', responses: { 200: page } } },
+      '/v1/conversations/{conversationId}': { get: { operationId: 'getConversation', responses: { 200: conversation, 404: problem } } },
       '/v1/conversations/{conversationId}/messages': {
-        get: { operationId: 'listMessages' },
+        get: { operationId: 'listMessages', responses: { 200: page } },
         post: {
           operationId: 'sendMessage',
           parameters: expect.arrayContaining([
             expect.objectContaining({ name: 'Idempotency-Key', in: 'header', required: true }),
             expect.objectContaining({ name: 'conversationId', in: 'path', required: true }),
           ]),
-          responses: { 201: {}, 200: {}, 409: problem },
+          responses: { 201: message, 200: message, 409: problem },
         },
       },
     });

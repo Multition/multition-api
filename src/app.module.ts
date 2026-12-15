@@ -1,12 +1,14 @@
 import { Module } from '@nestjs/common';
 
+import { CompetitionsModule } from './competitions/competitions.module.js';
 import { DatabaseModule } from './database.module.js';
 import { HealthController } from './health.controller.js';
 import { MessagingModule } from './messaging/messaging.module.js';
 import { ProfilesModule } from './profiles/profiles.module.js';
+import { RecruitmentModule } from './recruitment/recruitment.module.js';
 
 @Module({
-  imports: [DatabaseModule, ProfilesModule, MessagingModule],
+  imports: [DatabaseModule, ProfilesModule, CompetitionsModule, RecruitmentModule, MessagingModule],
   controllers: [HealthController],
 })
 export class AppModule {}

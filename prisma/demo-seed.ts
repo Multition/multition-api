@@ -28,6 +28,8 @@ export const DEMO_SEED_LOCK = 'multition-demo-seed';
 export async function seedDemoData(prisma: PrismaClient) {
   await prisma.$transaction(
     async (tx) => {
+      // Persist the fixture dates as UTC even when the database defaults to local time.
+      await tx.$executeRaw`SET LOCAL TIME ZONE 'UTC'`;
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${DEMO_SEED_LOCK}))`;
       const userIds = demoProfiles.map((p) => p.profile.userId);
       for (const { profile } of demoProfiles) {

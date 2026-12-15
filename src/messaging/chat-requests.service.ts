@@ -5,7 +5,7 @@ import { DatabaseService } from '../database.service.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { ApiProblem } from '../http/api-problem.js';
 import { createCursorPage } from '../http/cursor-page.js';
-import { hashJsonPayload, IdempotencyService } from '../idempotency/idempotency.service.js';
+import { IdempotencyService } from '../idempotency/idempotency.service.js';
 import { recordNotifications } from '../notifications/record-notifications.js';
 import type { ChatRequestDecision, ListChatRequestsQuery, SendChatRequestDto } from './dto.js';
 import { chatRequestInclude, toChatRequest, type ChatRequest, type ChatRequestPage } from './mappers.js';
@@ -67,28 +67,33 @@ export class ChatRequestsService {
     @Inject(IdempotencyService) private readonly idempotency: IdempotencyService,
   ) {}
 
-  async send(userId: string, path: string, key: unknown, dto: SendChatRequestDto): Promise<{ status: 200 | 201; body: ChatRequest }> {
-    if (dto.recipientId === userId) {
+  async send(
+    userId: string, key: unknown, dto: SendChatRequestDto, requestHash: string,
+  ): Promise<{ status: 200 | 201; body: ChatRequest }> {
+    if (dto.recipientId.toLowerCase() === userId.toLowerCase()) {
       throw new ApiProblem({
         status: 422, code: 'VALIDATION_FAILED', title: 'Validation failed', detail: 'Check the supplied fields.',
         errors: [{ field: 'recipientId', message: 'Choose another member as the recipient.' }],
       });
     }
-    const recipient = await this.database.userProfile.findUnique({ where: { userId: dto.recipientId }, select: { userId: true } });
-    if (!recipient) throw notFound();
-    if (dto.recruitmentPostId) {
-      const post = await this.database.recruitmentPost.findUnique({ where: { id: dto.recruitmentPostId }, select: { id: true } });
-      if (!post) throw notFound();
-    }
-
     try {
       return await this.idempotency.execute({
-        userId, method: 'POST', path, key,
-        requestHash: hashJsonPayload({
-          recipientId: dto.recipientId, text: dto.text, recruitmentPostId: dto.recruitmentPostId ?? null,
-        }),
+        userId, method: 'POST', path: '/v1/chat-requests', key, requestHash,
         resultKind: 'CHAT_REQUEST',
         write: async (tx) => {
+          const recipient = await tx.userProfile.findUnique({
+            where: { userId: dto.recipientId },
+            select: { userId: true },
+          });
+          if (!recipient) throw notFound();
+          if (dto.recruitmentPostId) {
+            const post = await tx.recruitmentPost.findUnique({
+              where: { id: dto.recruitmentPostId },
+              select: { id: true },
+            });
+            if (!post) throw notFound();
+          }
+
           const conflict = await pairConflict(tx, userId, dto.recipientId);
           if (conflict) throw conflict;
           const cooldown = await tx.chatRequest.findFirst({

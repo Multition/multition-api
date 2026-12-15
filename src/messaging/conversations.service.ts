@@ -3,7 +3,7 @@ import { z } from 'zod';
 
 import { DatabaseService } from '../database.service.js';
 import { createCursorPage } from '../http/cursor-page.js';
-import { hashJsonPayload, IdempotencyService } from '../idempotency/idempotency.service.js';
+import { IdempotencyService } from '../idempotency/idempotency.service.js';
 import { recordNotifications } from '../notifications/record-notifications.js';
 import { notFound } from './chat-requests.service.js';
 import { findAccessibleConversation, listAccessibleConversations, toConversation } from './conversation-access.js';
@@ -61,10 +61,11 @@ export class ConversationsService {
    * Quyền gửi được kiểm tra lại trong giao dịch ghi (khóa membership với chat đội). Gửi lại cùng key trả tin đã lưu
    * nếu người gọi vẫn còn quyền đọc, nên mỗi người nhận có đúng một thông báo cho mỗi tin.
    */
-  sendMessage(userId: string, path: string, conversationId: string, key: unknown, dto: SendMessageDto): Promise<{ status: 200 | 201; body: Message }> {
+  sendMessage(
+    userId: string, conversationId: string, key: unknown, dto: SendMessageDto, requestHash: string,
+  ): Promise<{ status: 200 | 201; body: Message }> {
     return this.idempotency.execute({
-      userId, method: 'POST', path, key,
-      requestHash: hashJsonPayload({ text: dto.text }),
+      userId, method: 'POST', path: `/v1/conversations/${conversationId}/messages`, key, requestHash,
       resultKind: 'MESSAGE',
       write: async (tx) => {
         const access = await findAccessibleConversation(tx, conversationId, userId, { lock: true });

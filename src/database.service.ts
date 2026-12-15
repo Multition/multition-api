@@ -7,9 +7,14 @@ import { PrismaClient } from './generated/prisma/client.js';
 @Injectable()
 export class DatabaseService extends PrismaClient implements OnModuleDestroy {
   constructor() {
+    // The Prisma PostgreSQL adapter reads timestamps as UTC, including raw cursor positions.
+    const databaseUrl = new URL(env.DATABASE_URL);
+    const options = databaseUrl.searchParams.get('options') || process.env.PGOPTIONS;
+    databaseUrl.searchParams.set('options', [options, '-c timezone=UTC'].filter(Boolean).join(' '));
+
     super({
       adapter: new PrismaPg({
-        connectionString: env.DATABASE_URL,
+        connectionString: databaseUrl.href,
         connectionTimeoutMillis: 3000,
         query_timeout: 3000,
       }),
