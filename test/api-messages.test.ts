@@ -88,6 +88,11 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('messages API', () => {
     expect(blank.status).toBe(422);
     expect(blank.body.errors).toEqual([expect.objectContaining({ field: 'text' })]);
     expect((await sendMessage(a, abConversation, 'x'.repeat(2001))).status).toBe(422);
+    // 2005 code point: class-validator đếm emoji có variation selector ngắn hơn VARCHAR(2000) của PostgreSQL.
+    const emoji = await sendMessage(a, abConversation, 'a'.repeat(1995) + '❤️'.repeat(5));
+    expect(emoji.status).toBe(422);
+    expect(emoji.body.errors).toEqual([expect.objectContaining({ field: 'text' })]);
+    expect((await sendMessage(a, abConversation, 'a'.repeat(1990) + '❤️'.repeat(5))).status).toBe(201);
     expect((await sendMessage(a, abConversation, 'x'.repeat(2000))).status).toBe(201);
     expect((await api.as(a).post(path(abConversation), { text: 'không có key' })).status).toBe(400);
   });

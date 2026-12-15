@@ -6,7 +6,7 @@ import {
 
 type Tx = Prisma.TransactionClient;
 
-export const conversationInclude = {
+const conversationBaseInclude = {
   direct: {
     select: {
       request: {
@@ -18,10 +18,15 @@ export const conversationInclude = {
     },
   },
   team: { select: { team: { select: { id: true, name: true } } } },
+} as const satisfies Prisma.ConversationInclude;
+
+/** Một hội thoại kèm tin cuối. Chỉ dùng cho một dòng: với nhiều dòng, Prisma bỏ LIMIT của `take` lồng nhau. */
+const conversationInclude = {
+  ...conversationBaseInclude,
   messages: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1, include: messageInclude },
 } as const satisfies Prisma.ConversationInclude;
 
-type ConversationRow = Prisma.ConversationGetPayload<{ include: typeof conversationInclude }>;
+type ConversationRow = Prisma.ConversationGetPayload<{ include: typeof conversationBaseInclude }>;
 
 export type ConversationAccess = {
   id: string;
@@ -34,8 +39,9 @@ export type ConversationAccess = {
   lastMessage: Message | null;
 };
 
-async function toAccess(tx: Tx, row: ConversationRow, userId: string, lock: boolean): Promise<ConversationAccess | null> {
-  const lastMessage = row.messages[0] ? toMessage(row.messages[0]) : null;
+async function toAccess(
+  tx: Tx, row: ConversationRow, userId: string, lock: boolean, lastMessage: Message | null,
+): Promise<ConversationAccess | null> {
   if (row.kind === 'DIRECT') {
     const request = row.direct?.request;
     if (!request || request.decision !== 'ACCEPT') return null;
@@ -71,7 +77,9 @@ export async function findAccessibleConversation(
   tx: Tx, conversationId: string, userId: string, options: { lock?: boolean } = {},
 ): Promise<ConversationAccess | null> {
   const row = await tx.conversation.findUnique({ where: { id: conversationId }, include: conversationInclude });
-  return row ? toAccess(tx, row, userId, options.lock ?? false) : null;
+  if (!row) return null;
+  const last = row.messages[0];
+  return toAccess(tx, row, userId, options.lock ?? false, last ? toMessage(last) : null);
 }
 
 export function toConversation(access: ConversationAccess): Conversation {
@@ -98,9 +106,9 @@ export async function listAccessibleConversations(
   const after = options.after
     ? Prisma.sql`AND (x.activity_at, x.id) < (${options.after.activityAt}::timestamptz, ${options.after.id}::uuid)`
     : Prisma.empty;
-  const rows = await tx.$queryRaw<{ id: string; activity_at: Date }[]>`
-    SELECT x.id, x.activity_at FROM (
-      SELECT a.id, a.kind, COALESCE(last.created_at, a.created_at) AS activity_at
+  const rows = await tx.$queryRaw<{ id: string; activity_at: Date; last_message_id: string | null }[]>`
+    SELECT x.id, x.activity_at, x.last_message_id FROM (
+      SELECT a.id, a.kind, COALESCE(last.created_at, a.created_at) AS activity_at, last.message_id AS last_message_id
       FROM (
         SELECT c.conversation_id AS id, c.kind, c.created_at
         FROM conversation c
@@ -114,19 +122,23 @@ export async function listAccessibleConversations(
         JOIN team_membership m ON m.team_id = tc.team_id AND m.user_id = ${userId}::uuid AND m.ended_at IS NULL
       ) a
       LEFT JOIN LATERAL (
-        SELECT created_at FROM message WHERE conversation_id = a.id ORDER BY created_at DESC, message_id DESC LIMIT 1
+        SELECT message_id, created_at FROM message WHERE conversation_id = a.id ORDER BY created_at DESC, message_id DESC LIMIT 1
       ) last ON true
     ) x
     WHERE true ${kind} ${after}
     ORDER BY x.activity_at DESC, x.id DESC
     LIMIT ${options.take}`;
 
-  const loaded = await tx.conversation.findMany({ where: { id: { in: rows.map((row) => row.id) } }, include: conversationInclude });
+  const loaded = await tx.conversation.findMany({ where: { id: { in: rows.map((row) => row.id) } }, include: conversationBaseInclude });
+  const lastIds = rows.flatMap((row) => (row.last_message_id ? [row.last_message_id] : []));
+  const lastMessages = await tx.message.findMany({ where: { id: { in: lastIds } }, include: messageInclude });
   const byId = new Map(loaded.map((row) => [row.id, row]));
+  const messageById = new Map(lastMessages.map((message) => [message.id, toMessage(message)]));
   const result: { access: ConversationAccess; activityAt: Date }[] = [];
   for (const row of rows) {
     const conversation = byId.get(row.id);
-    const access = conversation && await toAccess(tx, conversation, userId, false);
+    const lastMessage = row.last_message_id ? messageById.get(row.last_message_id) ?? null : null;
+    const access = conversation && await toAccess(tx, conversation, userId, false, lastMessage);
     if (access) result.push({ access, activityAt: row.activity_at });
   }
   return result;

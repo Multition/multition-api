@@ -115,6 +115,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('chat requests API', () => {
     expect(blank.status).toBe(422);
     expect(blank.body.errors).toEqual([expect.objectContaining({ field: 'text' })]);
     expect((await send(a, { recipientId: c, text: 'x'.repeat(2001) })).status).toBe(422);
+    expect((await send(a, { recipientId: c, text: 'a'.repeat(1995) + '❤️'.repeat(5) })).status).toBe(422);
     expect((await send(a, { recipientId: c, text: 'Hi', extra: true })).status).toBe(422);
   });
 
