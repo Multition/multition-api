@@ -126,6 +126,30 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
+        /**
+         * Update an open recruitment post
+         * @description Current captain only. Role and seat count are locked after any application exists.
+         */
+        patch: operations["editRecruitmentPost"];
+        trace?: never;
+    };
+    "/v1/recruitment-posts/{postId}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Close a post and release its unfilled seats
+         * @description Current captain only. Pending applications close in the same transaction. Repeating a manual closure returns the current post.
+         */
+        post: operations["closeRecruitmentPost"];
+        delete?: never;
+        options?: never;
+        head?: never;
         patch?: never;
         trace?: never;
     };
@@ -802,9 +826,21 @@ export interface operations {
                 content: {
                     "application/json": {
                         items: {
+                            role: string;
+                            slotsTotal: number;
+                            description: string;
+                            requiredSkills: string[];
+                            commitment: {
+                                /** @enum {string} */
+                                mode: "ONLINE" | "IN_PERSON" | "HYBRID";
+                                minHoursPerWeek: number;
+                                maxHoursPerWeek: number;
+                            };
+                            goal: string | null;
+                            /** Format: date-time */
+                            closesAt: string;
                             /** Format: uuid */
                             id: string;
-                            role: string;
                             team: {
                                 /** Format: uuid */
                                 id: string;
@@ -831,24 +867,12 @@ export interface operations {
                             };
                             confirmedMemberCount: number;
                             targetTeamSize: number;
-                            description: string;
-                            requiredSkills: string[];
-                            commitment: {
-                                /** @enum {string} */
-                                mode: "ONLINE" | "IN_PERSON" | "HYBRID";
-                                minHoursPerWeek: number;
-                                maxHoursPerWeek: number;
-                            };
-                            goal: string | null;
-                            slotsTotal: number;
                             slotsFilled: number;
                             slotsRemaining: number;
                             /** @enum {string} */
                             status: "OPEN" | "CLOSED" | "EXPIRED" | "FILLED";
                             /** @enum {string|null} */
                             moderationClosedReason: "COMPETITION_REJECTED" | "COMPETITION_MERGE_CONFLICT" | null;
-                            /** Format: date-time */
-                            closesAt: string;
                             /** Format: date-time */
                             createdAt: string;
                             /** Format: date-time */
@@ -1036,9 +1060,21 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        role: string;
+                        slotsTotal: number;
+                        description: string;
+                        requiredSkills: string[];
+                        commitment: {
+                            /** @enum {string} */
+                            mode: "ONLINE" | "IN_PERSON" | "HYBRID";
+                            minHoursPerWeek: number;
+                            maxHoursPerWeek: number;
+                        };
+                        goal: string | null;
+                        /** Format: date-time */
+                        closesAt: string;
                         /** Format: uuid */
                         id: string;
-                        role: string;
                         team: {
                             /** Format: uuid */
                             id: string;
@@ -1065,24 +1101,12 @@ export interface operations {
                         };
                         confirmedMemberCount: number;
                         targetTeamSize: number;
-                        description: string;
-                        requiredSkills: string[];
-                        commitment: {
-                            /** @enum {string} */
-                            mode: "ONLINE" | "IN_PERSON" | "HYBRID";
-                            minHoursPerWeek: number;
-                            maxHoursPerWeek: number;
-                        };
-                        goal: string | null;
-                        slotsTotal: number;
                         slotsFilled: number;
                         slotsRemaining: number;
                         /** @enum {string} */
                         status: "OPEN" | "CLOSED" | "EXPIRED" | "FILLED";
                         /** @enum {string|null} */
                         moderationClosedReason: "COMPETITION_REJECTED" | "COMPETITION_MERGE_CONFLICT" | null;
-                        /** Format: date-time */
-                        closesAt: string;
                         /** Format: date-time */
                         createdAt: string;
                         /** Format: date-time */
@@ -1179,6 +1203,520 @@ export interface operations {
             };
             /** @description The requested resource is unavailable. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        /** Format: uri */
+                        type: string;
+                        title: string;
+                        status: number;
+                        code: string;
+                        detail: string;
+                        requestId: string;
+                        errors?: {
+                            field: string;
+                            message: string;
+                        }[];
+                        resource?: {
+                            kind: string;
+                            /** Format: uuid */
+                            id: string;
+                        };
+                    };
+                };
+            };
+            /** @description Unexpected server or dependency error. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        /** Format: uri */
+                        type: string;
+                        title: string;
+                        status: number;
+                        code: string;
+                        detail: string;
+                        requestId: string;
+                        errors?: {
+                            field: string;
+                            message: string;
+                        }[];
+                        resource?: {
+                            kind: string;
+                            /** Format: uuid */
+                            id: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    editRecruitmentPost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                postId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    role?: string;
+                    slotsTotal?: number;
+                    description?: string;
+                    requiredSkills?: string[];
+                    commitment?: {
+                        /** @enum {string} */
+                        mode: "ONLINE" | "IN_PERSON" | "HYBRID";
+                        minHoursPerWeek: number;
+                        maxHoursPerWeek: number;
+                    };
+                    goal?: string | null;
+                    /** Format: date-time */
+                    closesAt?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Current post after the update. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        role: string;
+                        slotsTotal: number;
+                        description: string;
+                        requiredSkills: string[];
+                        commitment: {
+                            /** @enum {string} */
+                            mode: "ONLINE" | "IN_PERSON" | "HYBRID";
+                            minHoursPerWeek: number;
+                            maxHoursPerWeek: number;
+                        };
+                        goal: string | null;
+                        /** Format: date-time */
+                        closesAt: string;
+                        /** Format: uuid */
+                        id: string;
+                        team: {
+                            /** Format: uuid */
+                            id: string;
+                            name: string;
+                        };
+                        competition: {
+                            /** Format: uuid */
+                            id: string;
+                            title: string;
+                            /** @enum {string} */
+                            category: "TECHNOLOGY" | "BUSINESS" | "DESIGN" | "MARKETING" | "FINANCE" | "ENVIRONMENT" | "OTHER";
+                            /** Format: uri */
+                            coverImageUrl: string | null;
+                            /** @enum {string} */
+                            verificationStatus: "PENDING_VERIFICATION" | "VERIFIED" | "REJECTED" | "MERGED";
+                            reviewReason: string | null;
+                        };
+                        captain: {
+                            /** Format: uuid */
+                            id: string;
+                            displayName: string;
+                            /** Format: uri */
+                            avatarUrl: string | null;
+                        };
+                        confirmedMemberCount: number;
+                        targetTeamSize: number;
+                        slotsFilled: number;
+                        slotsRemaining: number;
+                        /** @enum {string} */
+                        status: "OPEN" | "CLOSED" | "EXPIRED" | "FILLED";
+                        /** @enum {string|null} */
+                        moderationClosedReason: "COMPETITION_REJECTED" | "COMPETITION_MERGE_CONFLICT" | null;
+                        /** Format: date-time */
+                        createdAt: string;
+                        /** Format: date-time */
+                        updatedAt: string;
+                    } & {
+                        hasApplications: boolean;
+                        pendingApplicationCount: number;
+                    };
+                };
+            };
+            /** @description Invalid path ID or cursor. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        /** Format: uri */
+                        type: string;
+                        title: string;
+                        status: number;
+                        code: string;
+                        detail: string;
+                        requestId: string;
+                        errors?: {
+                            field: string;
+                            message: string;
+                        }[];
+                        resource?: {
+                            kind: string;
+                            /** Format: uuid */
+                            id: string;
+                        };
+                    };
+                };
+            };
+            /** @description A valid Supabase access token is required. */
+            401: {
+                headers: {
+                    /** @example Bearer */
+                    "WWW-Authenticate"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        /** Format: uri */
+                        type: string;
+                        title: string;
+                        status: number;
+                        code: string;
+                        detail: string;
+                        requestId: string;
+                        errors?: {
+                            field: string;
+                            message: string;
+                        }[];
+                        resource?: {
+                            kind: string;
+                            /** Format: uuid */
+                            id: string;
+                        };
+                    };
+                };
+            };
+            /** @description A completed profile and current captain permission are required. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        /** Format: uri */
+                        type: string;
+                        title: string;
+                        status: number;
+                        code: string;
+                        detail: string;
+                        requestId: string;
+                        errors?: {
+                            field: string;
+                            message: string;
+                        }[];
+                        resource?: {
+                            kind: string;
+                            /** Format: uuid */
+                            id: string;
+                        };
+                    };
+                };
+            };
+            /** @description The requested resource is unavailable. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        /** Format: uri */
+                        type: string;
+                        title: string;
+                        status: number;
+                        code: string;
+                        detail: string;
+                        requestId: string;
+                        errors?: {
+                            field: string;
+                            message: string;
+                        }[];
+                        resource?: {
+                            kind: string;
+                            /** Format: uuid */
+                            id: string;
+                        };
+                    };
+                };
+            };
+            /** @description Post is not open, fields are locked or team capacity is exceeded. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        /** Format: uri */
+                        type: string;
+                        title: string;
+                        status: number;
+                        code: string;
+                        detail: string;
+                        requestId: string;
+                        errors?: {
+                            field: string;
+                            message: string;
+                        }[];
+                        resource?: {
+                            kind: string;
+                            /** Format: uuid */
+                            id: string;
+                        };
+                    };
+                };
+            };
+            /** @description Invalid update fields. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        /** Format: uri */
+                        type: string;
+                        title: string;
+                        status: number;
+                        code: string;
+                        detail: string;
+                        requestId: string;
+                        errors?: {
+                            field: string;
+                            message: string;
+                        }[];
+                        resource?: {
+                            kind: string;
+                            /** Format: uuid */
+                            id: string;
+                        };
+                    };
+                };
+            };
+            /** @description Unexpected server or dependency error. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        /** Format: uri */
+                        type: string;
+                        title: string;
+                        status: number;
+                        code: string;
+                        detail: string;
+                        requestId: string;
+                        errors?: {
+                            field: string;
+                            message: string;
+                        }[];
+                        resource?: {
+                            kind: string;
+                            /** Format: uuid */
+                            id: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    closeRecruitmentPost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                postId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Closed recruitment post. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        role: string;
+                        slotsTotal: number;
+                        description: string;
+                        requiredSkills: string[];
+                        commitment: {
+                            /** @enum {string} */
+                            mode: "ONLINE" | "IN_PERSON" | "HYBRID";
+                            minHoursPerWeek: number;
+                            maxHoursPerWeek: number;
+                        };
+                        goal: string | null;
+                        /** Format: date-time */
+                        closesAt: string;
+                        /** Format: uuid */
+                        id: string;
+                        team: {
+                            /** Format: uuid */
+                            id: string;
+                            name: string;
+                        };
+                        competition: {
+                            /** Format: uuid */
+                            id: string;
+                            title: string;
+                            /** @enum {string} */
+                            category: "TECHNOLOGY" | "BUSINESS" | "DESIGN" | "MARKETING" | "FINANCE" | "ENVIRONMENT" | "OTHER";
+                            /** Format: uri */
+                            coverImageUrl: string | null;
+                            /** @enum {string} */
+                            verificationStatus: "PENDING_VERIFICATION" | "VERIFIED" | "REJECTED" | "MERGED";
+                            reviewReason: string | null;
+                        };
+                        captain: {
+                            /** Format: uuid */
+                            id: string;
+                            displayName: string;
+                            /** Format: uri */
+                            avatarUrl: string | null;
+                        };
+                        confirmedMemberCount: number;
+                        targetTeamSize: number;
+                        slotsFilled: number;
+                        slotsRemaining: number;
+                        /** @enum {string} */
+                        status: "OPEN" | "CLOSED" | "EXPIRED" | "FILLED";
+                        /** @enum {string|null} */
+                        moderationClosedReason: "COMPETITION_REJECTED" | "COMPETITION_MERGE_CONFLICT" | null;
+                        /** Format: date-time */
+                        createdAt: string;
+                        /** Format: date-time */
+                        updatedAt: string;
+                    } & {
+                        hasApplications: boolean;
+                        pendingApplicationCount: number;
+                    };
+                };
+            };
+            /** @description Invalid path ID or cursor. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        /** Format: uri */
+                        type: string;
+                        title: string;
+                        status: number;
+                        code: string;
+                        detail: string;
+                        requestId: string;
+                        errors?: {
+                            field: string;
+                            message: string;
+                        }[];
+                        resource?: {
+                            kind: string;
+                            /** Format: uuid */
+                            id: string;
+                        };
+                    };
+                };
+            };
+            /** @description A valid Supabase access token is required. */
+            401: {
+                headers: {
+                    /** @example Bearer */
+                    "WWW-Authenticate"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        /** Format: uri */
+                        type: string;
+                        title: string;
+                        status: number;
+                        code: string;
+                        detail: string;
+                        requestId: string;
+                        errors?: {
+                            field: string;
+                            message: string;
+                        }[];
+                        resource?: {
+                            kind: string;
+                            /** Format: uuid */
+                            id: string;
+                        };
+                    };
+                };
+            };
+            /** @description A completed profile and current captain permission are required. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        /** Format: uri */
+                        type: string;
+                        title: string;
+                        status: number;
+                        code: string;
+                        detail: string;
+                        requestId: string;
+                        errors?: {
+                            field: string;
+                            message: string;
+                        }[];
+                        resource?: {
+                            kind: string;
+                            /** Format: uuid */
+                            id: string;
+                        };
+                    };
+                };
+            };
+            /** @description The requested resource is unavailable. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        /** Format: uri */
+                        type: string;
+                        title: string;
+                        status: number;
+                        code: string;
+                        detail: string;
+                        requestId: string;
+                        errors?: {
+                            field: string;
+                            message: string;
+                        }[];
+                        resource?: {
+                            kind: string;
+                            /** Format: uuid */
+                            id: string;
+                        };
+                    };
+                };
+            };
+            /** @description The post is already filled, expired or closed by moderation. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -87,6 +87,31 @@ Ví dụ dùng cuộc thi Imagine Cup và bài Nova trong [dữ liệu demo](pri
 Trạng thái và số suất được tính tại thời điểm đọc, không ghi thay đổi xuống DB.
 Chi tiết tham số và response nằm trong Swagger tại `/api-docs`.
 
+## API sửa và đóng bài tuyển
+
+- `PATCH /v1/recruitment-posts/{postId}`: cập nhật bài đang mở. Trường bị
+  lược bỏ được giữ nguyên; `goal: null` xóa mục tiêu. Vai trò và số suất
+  không được thay đổi sau khi bài đã có đơn, kể cả đơn đã kết thúc.
+- `POST /v1/recruitment-posts/{postId}/close`: đóng bài và các đơn đang chờ
+  trong cùng giao dịch. Gửi lại yêu cầu đóng thủ công trả trạng thái hiện tại.
+
+Chỉ trưởng đội hiện tại được thực hiện. Số suất mới phải nằm trong hạn mức
+của đội sau khi tính thành viên hiện tại và các bài còn tuyển khác.
+Bài hết hạn không thể sửa hoặc đóng thủ công; API xử lý hết hạn cùng các đơn
+liên quan rồi trả `409 POST_NOT_OPEN`.
+
+Ví dụ sửa bài Nova bằng tài khoản trưởng đội trong DB:
+
+```bash
+curl -X PATCH -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"description":"Cập nhật nội dung tuyển thành viên."}' \
+  'http://localhost:4000/v1/recruitment-posts/b1000000-0000-4000-8000-000000000002'
+```
+
+Các thao tác này thay đổi dữ liệu; thử trên DB local/test.
+Swagger tại `/api-docs` mô tả đầy đủ payload và response quản lý bài.
+
 ## Schema, OpenAPI và kiểm thử
 
 - [Hợp đồng API MVP v1](openapi/MVP-CONTRACT.md) ghi các endpoint, quyền và ca nghiệm thu theo nghiệp vụ đã chốt. [OpenAPI YAML của MVP](openapi/mvp-v1.yaml)
@@ -95,7 +120,7 @@ Chi tiết tham số và response nằm trong Swagger tại `/api-docs`.
 - `npm run contracts:check` kiểm tra contract MVP và bản OpenAPI xuất từ controller NestJS. Commit `openapi/openapi.json` và types sinh trong `openapi/generated/`. `npm run contracts:sync` cập nhật cả `mvp-v1.d.ts` và `core-api.d.ts` bên mobile.
 - Trần Nguyễn Kim Hoàng phụ trách module hồ sơ/CV, cuộc thi và admin, tuyển đội/ứng tuyển. Trương Hữu Quốc phụ trách Prisma, migrations, seed, chat và thông báo. Trần Nhật Bảo Anh phụ trách OpenAPI, nền tảng OAuth và tích hợp. [Phân công Assignment 3](https://github.com/Multition/multition-docs/blob/main/development/assignment-3-handoff.md)
 - Chạy `npm run typecheck`, `npm test` và `npm run build`. Đặt `DATABASE_URL` trỏ vào database test để chạy kiểm tra readiness. CI tự cấp một PostgreSQL test riêng.
-- `test/competitions.test.ts` và `test/recruitment-posts.test.ts` kiểm tra API qua HTTP với PostgreSQL thật, chỉ giả lập bộ xác minh token. Mỗi file test tạo DB tạm, chạy migration và seed rồi dọn DB khi kết thúc, không ghi fixture vào DB dev. Tài khoản DB chạy test cần quyền `CREATE DATABASE`.
+- `test/competitions.test.ts`, `test/recruitment-posts.test.ts` và `test/recruitment-post-management.test.ts` kiểm tra API qua HTTP với PostgreSQL thật, chỉ giả lập bộ xác minh token. Mỗi file test tạo DB tạm, chạy migration và seed rồi dọn DB khi kết thúc, không ghi fixture vào DB dev. Tài khoản DB chạy test cần quyền `CREATE DATABASE`.
 
 ## Phát hành API
 

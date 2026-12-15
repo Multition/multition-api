@@ -7,81 +7,15 @@ import { Prisma } from '../generated/prisma/client.js';
 import { ApiProblem } from '../http/api-problem.js';
 import { createCursorPage } from '../http/cursor-page.js';
 import type { RecruitmentPostQueryDto } from './dto/recruitment-post-query.dto.js';
+import { postInclude, toPost } from './recruitment-post.mapper.js';
 
-type RecruitmentPost = components['schemas']['RecruitmentPost'];
 type RecruitmentPostPage = components['schemas']['RecruitmentPostPage'];
 type RecruitmentPostDetail = components['schemas']['RecruitmentPostDetail'];
-
-const postInclude = {
-  requiredSkills: {
-    orderBy: [{ position: 'asc' }, { skillName: 'asc' }],
-    select: { skillName: true },
-  },
-  team: {
-    select: {
-      id: true,
-      name: true,
-      competitionId: true,
-      targetTeamSize: true,
-      competition: {
-        select: {
-          id: true,
-          title: true,
-          category: true,
-          coverImageUrl: true,
-          verificationStatus: true,
-          reviewReason: true,
-        },
-      },
-      memberships: {
-        where: { role: 'CAPTAIN', endedAt: null },
-        select: { user: { select: { userId: true, displayName: true, avatarUrl: true } } },
-      },
-      _count: { select: { memberships: { where: { endedAt: null } } } },
-    },
-  },
-} satisfies Prisma.RecruitmentPostInclude;
-
-type PostRecord = Prisma.RecruitmentPostGetPayload<{ include: typeof postInclude }>;
 
 const positionSchema = z.strictObject({
   createdAt: z.iso.datetime(),
   id: z.uuid(),
 });
-
-function toPost(record: PostRecord, now: Date): RecruitmentPost {
-  const captain = record.team.memberships[0]?.user;
-  if (!captain) {
-    throw new Error('A recruitment post must belong to a team with an active captain.');
-  }
-  const status = record.status === 'OPEN' && record.closesAt <= now ? 'EXPIRED' : record.status;
-
-  return {
-    id: record.id,
-    role: record.role,
-    team: { id: record.team.id, name: record.team.name },
-    competition: record.team.competition,
-    captain: { id: captain.userId, displayName: captain.displayName, avatarUrl: captain.avatarUrl },
-    confirmedMemberCount: record.team._count.memberships,
-    targetTeamSize: record.team.targetTeamSize,
-    description: record.description,
-    requiredSkills: record.requiredSkills.map(({ skillName }) => skillName),
-    commitment: {
-      mode: record.commitmentMode,
-      minHoursPerWeek: record.minHoursPerWeek,
-      maxHoursPerWeek: record.maxHoursPerWeek,
-    },
-    goal: record.goal,
-    slotsTotal: record.slotsTotal,
-    slotsFilled: record.slotsFilled,
-    slotsRemaining: status === 'OPEN' ? record.slotsTotal - record.slotsFilled : 0,
-    status,
-    moderationClosedReason: record.moderationClosedReason,
-    closesAt: record.closesAt.toISOString(),
-    createdAt: record.createdAt.toISOString(),
-    updatedAt: record.updatedAt.toISOString(),
-  };
-}
 
 @Injectable()
 export class RecruitmentPostsService {
