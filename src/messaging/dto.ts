@@ -46,3 +46,11 @@ export class ChatRequestDecisionDto {
   @IsIn(chatRequestDecisions)
   decision!: ChatRequestDecision;
 }
+
+export const conversationKinds = ['DIRECT', 'TEAM'] as const;
+
+export class ListConversationsQuery extends PageQuery {
+  @IsOptional()
+  @IsIn(conversationKinds)
+  kind?: (typeof conversationKinds)[number];
+}
