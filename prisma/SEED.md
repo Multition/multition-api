@@ -1,6 +1,6 @@
-# Schema và dữ liệu demo · luồng khám phá
+# Schema và dữ liệu demo
 
-Tài liệu cho issue **Schema và dữ liệu demo cho luồng khám phá**. Đọc trước khi viết API đọc cuộc thi và bài tuyển, hoặc khi cần ID cố định cho mobile và test.
+Tài liệu cho issue #5 **Schema và dữ liệu demo cho luồng khám phá** và #8 **Migrations và ràng buộc dữ liệu nghiệp vụ MVP**. Đọc trước khi viết API, hoặc khi cần ID cố định cho mobile và test.
 
 ## Dựng database trống
 
@@ -27,9 +27,9 @@ Seed từ chối chạy khi `NODE_ENV=production`, trừ khi đặt `SEED_DEMO=t
 
 Các cột thêm khi ánh xạ EERD và vài trường chưa khớp OpenAPI được ghi trong [EERD-CHANGES.md](EERD-CHANGES.md).
 
-`schema.prisma` có 11 bảng của EERD cho hồ sơ, CV, cuộc thi, đội, membership, bài tuyển và đơn. Tên bảng và cột trong DB dùng `snake_case`, còn Prisma Client dùng `camelCase`. Chat, hội thoại, tin nhắn, thông báo và `IdempotencyRecord` thuộc issue tiếp theo.
+`schema.prisma` có đủ 18 bảng của thiết kế. Migration `discovery_schema` tạo 11 bảng cho hồ sơ, CV, cuộc thi, đội, membership, bài tuyển và đơn. Migration `chat_notifications` thêm 7 bảng: yêu cầu chat, hội thoại cùng hai subtype (chat đội, chat 1–1), tin nhắn, thông báo và `idempotency_record`. Tên bảng và cột trong DB dùng `snake_case`, còn Prisma Client dùng `camelCase`.
 
-Prisma không mô tả được CHECK, partial unique index và hàm SQL, nên các phần này viết tay ở cuối `migrations/*_discovery_schema/migration.sql`. `npm run db:drift` xác nhận Prisma không đòi xóa chúng.
+Prisma không mô tả được CHECK, partial unique index, index theo biểu thức và hàm SQL, nên các phần này viết tay ở cuối mỗi `migration.sql` (mục "Ràng buộc viết tay"). `npm run db:drift` xác nhận Prisma không đòi xóa chúng.
 
 | Quy tắc nghiệp vụ | Ràng buộc trong DB |
 | --- | --- |
@@ -45,8 +45,17 @@ Prisma không mô tả được CHECK, partial unique index và hàm SQL, nên c
 | URL nguồn chuẩn hóa duy nhất trong `PENDING_VERIFICATION` và `VERIFIED` | partial unique `normalized_official_url` |
 | `MERGED` khi và chỉ khi có `merged_into_competition_id`, `REJECTED` khi và chỉ khi có `review_reason` | CHECK trên `competition` |
 | Lịch rảnh có đủ 3 trường hoặc để trống, giờ nằm trong 0–168 và min ≤ max | CHECK trên `user_profile` và `recruitment_post` |
+| Mỗi cặp hồ sơ có tối đa một yêu cầu chat đang chờ hoặc một chat 1–1; `BLOCK` chặn cả hai chiều; sau `IGNORE` được gửi lại | unique theo `(LEAST(sender, recipient), GREATEST(…)) WHERE decision IS DISTINCT FROM 'IGNORE'` |
+| Không gửi yêu cầu cho chính mình; `decision` và `decidedAt` cùng có hoặc cùng trống | CHECK trên `chat_request` |
+| Mỗi đội đúng một chat đội | `UNIQUE (team_id)` trên `team_conversation`; giao dịch tạo đội tạo kèm chat |
+| Hội thoại thuộc đúng một subtype theo `kind` | FK ghép `(conversation_id, kind)` và CHECK `kind` cố định ở mỗi subtype |
+| Chat 1–1 mở từ đúng một yêu cầu, lời mở đầu được chép đúng một lần | `UNIQUE (request_id)` trên `direct_conversation`, `UNIQUE (opening_request_id)` trên `message` |
+| Tin nhắn và lời mở đầu không rỗng, tối đa 2000 ký tự | CHECK `btrim(text) <> ''`, `varchar(2000)` |
+| Thông báo có đúng một nguồn khớp loại | CHECK `notification_source_matches_type` |
+| Không ghi trùng thông báo theo người nhận + loại + nguồn | unique `NULLS NOT DISTINCT` `notification_one_per_event` |
+| Một kết quả cho mỗi `Idempotency-Key` theo người gọi, method và đường dẫn | khóa chính `(user_id, method, request_path, idempotency_key)`, CHECK method ghi và `expires_at > created_at` |
 
-Các quy tắc sau còn do service kiểm tra trong giao dịch: đích của `MERGED` phải là `VERIFIED`; membership `MEMBER` trỏ tới đơn `ACCEPTED` của đúng người, thuộc bài của đúng đội; hạn mức `availableToPublish`; trạng thái hiệu lực `EXPIRED` (bài lưu `OPEN` có `closes_at <= now()`).
+Các quy tắc sau còn do service kiểm tra trong giao dịch: đích của `MERGED` phải là `VERIFIED`; membership `MEMBER` trỏ tới đơn `ACCEPTED` của đúng người, thuộc bài của đúng đội; hạn mức `availableToPublish`; trạng thái hiệu lực `EXPIRED` (bài lưu `OPEN` có `closes_at <= now()`); chờ 24 giờ sau `IGNORE`; quyền đọc và gửi tin (membership đang hiệu lực cho chat đội, người gửi hoặc người nhận yêu cầu cho chat 1–1); người gửi lời mở đầu là người gửi yêu cầu; mỗi đội có ít nhất một chat đội (giao dịch tạo đội); thông báo trỏ tới bài gần nhất của đội khi xác minh, từ chối hoặc gộp.
 
 ### Điểm cần Hoàng dùng đúng
 
@@ -56,10 +65,18 @@ Các quy tắc sau còn do service kiểm tra trong giao dịch: đích của `M
 - **Đọc cuộc thi của bài qua đội**: `recruitment_post → team → competition`. Bài và đơn không lưu `competition_id` nên gộp cuộc thi chỉ cần cập nhật `team.competition_id`.
 - **Kỹ năng và minh chứng có `position`** để trả mảng theo thứ tự người dùng nhập. Sắp theo `position`.
 - Ánh xạ lỗi DB: `23505` là unique (`APPLICATION_EXISTS`, `ALREADY_IN_TEAM`…), `23514` là CHECK, `23503` là FK.
+- **Tạo đội ở bài đầu tiên** ghi trong cùng giao dịch: `team`, membership `CAPTAIN`, `conversation` (`kind = 'TEAM'`), `team_conversation`, bài tuyển và `idempotency_record`. Ghi `conversation` trước subtype. Khi gửi lại cùng key, trả bài đã tạo thay vì tạo đội thứ hai.
+- **Ghi thông báo trong giao dịch nghiệp vụ** bằng `INSERT … ON CONFLICT DO NOTHING` (hoặc Prisma `createMany({ skipDuplicates: true })`). Unique `notification_one_per_event` bỏ qua lần ghi lặp nên retry hay hai thiết bị cùng thao tác chỉ tạo một thông báo. Chọn đúng một cột nguồn theo `type` (xem CHECK).
+
+### Chat và chống lặp (Quốc)
+
+- **Gửi yêu cầu chat**: `23505` trên `chat_request_one_open_per_pair` nghĩa là cặp đã có yêu cầu đang chờ (`CHAT_REQUEST_PENDING`), đã có chat 1–1 (`DIRECT_CONVERSATION_EXISTS`) hoặc đã bị chặn (`CHAT_UNAVAILABLE`). Đọc lại dòng còn hiệu lực của cặp để chọn mã và trả `resource`.
+- **Chấp nhận yêu cầu** trong một giao dịch: cập nhật `decision`/`decided_at` khi còn `NULL`, tạo `conversation` (`DIRECT`), `direct_conversation`, tin nhắn lời mở đầu có `opening_request_id`, thông báo `CHAT_REQUEST_ACCEPTED`. Bấm chấp nhận lại gặp unique và trả kết quả đã lưu.
+- **Idempotency**: ghi `idempotency_record` cùng giao dịch với thao tác thành công, `expires_at = now() + 24h`. Request trùng đang chạy chờ khóa chính rồi nhận `23505`; khi đó đọc bản ghi, so `request_hash` (khác thì `IDEMPOTENCY_KEY_REUSED`) và trả tài nguyên `result_kind`/`result_id` với `200`. Bản ghi hết hạn có thể xóa theo `expires_at`.
 
 ## ID demo
 
-Mẫu ID là `<loại>000000-0000-4000-8000-<số thứ tự 12 chữ số>`. Các loại gồm `a1` hồ sơ, `c1` cuộc thi, `d1` đội, `d2` membership, `b1` bài tuyển, `e1` đơn, `f1` minh chứng và `cf` CV. Trong code, import `DEMO_IDS` từ `prisma/demo-data.ts`.
+Mẫu ID là `<loại>000000-0000-4000-8000-<số thứ tự 12 chữ số>`. Các loại gồm `a1` hồ sơ, `c1` cuộc thi, `d1` đội, `d2` membership, `b1` bài tuyển, `e1` đơn, `f1` minh chứng, `cf` CV, `ca` hội thoại, `cb` yêu cầu chat, `cc` tin nhắn và `ce` thông báo. Trong code, import `DEMO_IDS` từ `prisma/demo-data.ts`.
 
 ### Cuộc thi
 
@@ -112,6 +129,41 @@ Thời hạn, quy mô đội và mô tả của các cuộc thi thật là giá 
 
 `objectKey` của CV demo chưa có tệp trên R2, nên link tải lỗi cho tới khi upload tệp mẫu.
 
+### Chat và thông báo
+
+Mỗi đội có một chat đội: `ca…001` Nova, `ca…002` Orbit, `ca…003` Lá Xanh, `ca…004` Sao Mai, `ca…005` Bitwise, `ca…006` Gieo, `ca…007` Đom Đóm.
+
+| Yêu cầu · ID | Trạng thái API | Dùng để kiểm tra |
+| --- | --- | --- |
+| Hà → An `cb…001`, ngữ cảnh bài Orbit `b1…003` | `PENDING` | An chấp nhận, bỏ qua hoặc chặn. An gửi ngược lại Hà trả `CHAT_REQUEST_PENDING`. |
+| Linh → Bình `cb…002` | `ACCEPTED`, chat 1–1 `ca…011` | Lời mở đầu `cc…006` có đúng một bản. Gửi yêu cầu mới giữa hai người trả `DIRECT_CONVERSATION_EXISTS`. |
+| Sơn → Giang `cb…003` | `CLOSED` (IGNORE) | Sơn được gửi lại vì đã qua 24 giờ từ `decidedAt`. |
+| Minh → Phương `cb…004` | `CLOSED` (BLOCK) | Yêu cầu mới theo cả hai chiều trả `CHAT_UNAVAILABLE`. |
+
+| Hội thoại | Tin nhắn | Dùng để kiểm tra |
+| --- | --- | --- |
+| Nova `ca…001` | Bình `cc…001`, Chi `cc…002`, Dũng `cc…003` | Bình, Chi, Dũng đọc và gửi được. An chỉ có quyền sau khi được duyệt vào Nova. |
+| Bitwise `ca…005` | Đạt `cc…004` (trước khi rời), Ngọc `cc…005` | Tin của Đạt vẫn còn. Đạt mở lại hội thoại nhận `404`. |
+| Linh–Bình `ca…011` | Lời mở đầu `cc…006`, Bình trả lời `cc…007` | Chỉ Linh và Bình đọc được. |
+
+15 thông báo `ce…001`–`ce…015` phủ đủ nhóm nguồn: đơn (nộp, duyệt, từ chối, rút, đóng do hệ thống), cuộc thi bị từ chối (trỏ tới bài `b1…005` của Sao Mai), yêu cầu chat nhận và được chấp nhận, tin nhắn mới. Chưa đọc: Bình 1 (đơn của An), Linh 1 (tin `cc…007`), An 1 (yêu cầu của Hà), Giang 1, Phương 1, Minh 1, Dũng 1.
+
 ## Kiểm chứng
 
-`test/database-schema.test.ts` chạy khi có `DATABASE_URL`. Test tự seed (idempotent), kiểm tra danh mục chỉ gồm `VERIFIED`, đọc bài theo cuộc thi qua đội, hạn mức Nova 3/4, lịch sử của thành viên đã rời, tìm kiếm bỏ dấu và từng ràng buộc trong bảng trên. Các ca vi phạm chạy trong giao dịch và luôn rollback.
+`test/database-schema.test.ts` chạy khi có `DATABASE_URL`. Test tự seed (idempotent), kiểm tra danh mục chỉ gồm `VERIFIED`, đọc bài theo cuộc thi qua đội, hạn mức Nova 3/4, lịch sử của thành viên đã rời, tìm kiếm bỏ dấu và từng ràng buộc trong bảng trên. `test/database-chat.test.ts` kiểm tra chat đội của mỗi đội, chat 1–1 từ yêu cầu đã chấp nhận, lời mở đầu một lần, tin của người đã rời đội, thông báo chưa đọc và từng ràng buộc chat, thông báo, idempotency. Các ca vi phạm chạy trong giao dịch và luôn rollback. Seed giữ khóa advisory nên hai tệp test cùng seed không xung đột.
+
+### Kiểm tra giao dịch đồng thời
+
+Chạy bằng `npm run test:concurrency` khi cần thử, ví dụ trước khi viết hoặc sau khi sửa giao dịch duyệt đơn, gửi yêu cầu chat hoặc gửi tin, hoặc sau khi đổi ràng buộc về suất, membership, chat và idempotency. Lệnh này không nằm trong `npm test` nên CI không tự chạy. `test/database-concurrency.test.ts` dựng hai kết nối A và B chạy chồng nhau, rồi dùng `pg_stat_activity` chờ tới khi B thực sự đợi khóa của A. Nhờ vậy thứ tự xác định, không phụ thuộc thời gian chờ. Dữ liệu tạm (ID `99999999-…`) bị xóa sau mỗi ca.
+
+| Ca | Kết quả mong đợi |
+| --- | --- |
+| Hai trưởng đội duyệt hai đơn vào suất cuối của cùng bài, có `FOR UPDATE` | Một đơn `ACCEPTED`. Lượt sau đọc lại bài đã `FILLED` và trả `POST_FILLED`. Bài 1/1, đúng một membership mới. |
+| Cùng tình huống nhưng chỉ dùng `UPDATE slots_filled = slots_filled + 1`, không khóa | Lượt sau vẫn không vượt suất, nhưng lỗi là CHECK `23514`, API không có quyết định rõ ràng. Vì vậy vẫn cần khóa trước. |
+| An được Nova và Orbit (cùng Imagine Cup) duyệt cùng lúc | Membership thứ hai chờ partial unique index rồi lỗi `23505`. API đóng đơn còn lại với `ALREADY_IN_TEAM`. |
+| Khánh và Sơn gửi yêu cầu chat cho nhau cùng lúc | Yêu cầu thứ hai chờ unique theo cặp rồi lỗi `23505`. Chỉ còn một yêu cầu đang chờ (`CHAT_REQUEST_PENDING`). |
+| Gửi lại tin nhắn cùng `Idempotency-Key` khi request đầu chưa commit | Lần sau chờ khóa chính rồi lỗi `23505`; API trả tin đã tạo, không tạo tin thứ hai. |
+
+Hàm `approve()` trong test là mẫu thứ tự câu lệnh cho giao dịch duyệt đơn. Khi viết service, Hoàng có thể dùng cùng cách dựng hai kết nối để kiểm tra API qua Prisma `$transaction`: dùng `SELECT … FOR UPDATE` qua `$queryRaw`, vì Prisma Client không có API khóa dòng. Đã thử bỏ `FOR UPDATE`: ca đầu fail với `23514` thay vì `POST_FILLED`.
+
+Không chạy tệp này cùng lúc với `npm test` hay `vitest` ở chế độ watch trên cùng database. Tệp phải commit dữ liệu tạm để hai kết nối thấy nhau, nên chạy song song sẽ làm sai các test đếm thành viên và suất của Nova trong `database-schema.test.ts`. Đã thử chạy song song: 4/8 lần fail.

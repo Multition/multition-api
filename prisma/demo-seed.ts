@@ -1,12 +1,17 @@
 import type { PrismaClient } from '../src/generated/prisma/client.js';
 import {
   demoApplications,
+  demoChatRequests,
   demoCompetitions,
   demoCvs,
+  demoDirectConversations,
   demoEvidence,
   demoMemberships,
+  demoMessages,
+  demoNotifications,
   demoPosts,
   demoProfiles,
+  demoTeamConversations,
   demoTeams,
 } from './demo-data.js';
 
@@ -14,10 +19,14 @@ import {
  * Ghi dữ liệu demo trong một giao dịch. Chạy lại cho cùng kết quả: bản ghi demo được upsert theo
  * ID cố định, danh sách con (kỹ năng, lĩnh vực, minh chứng) của hồ sơ và bài demo được ghi lại.
  * Bản ghi không thuộc demo không bị xóa.
+ *
+ * Khóa advisory xếp hàng các lần seed chạy cùng lúc (ví dụ hai tệp test DB), tránh hai giao dịch
+ * cùng xóa rồi ghi lại danh sách con.
  */
 export async function seedDemoData(prisma: PrismaClient) {
   await prisma.$transaction(
     async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('multition-demo-seed'))`;
       const userIds = demoProfiles.map((p) => p.profile.userId);
       for (const { profile } of demoProfiles) {
         await tx.userProfile.upsert({ where: { userId: profile.userId }, create: profile, update: profile });
@@ -63,6 +72,33 @@ export async function seedDemoData(prisma: PrismaClient) {
       for (const membership of demoMemberships) {
         await tx.teamMembership.upsert({ where: { id: membership.id! }, create: membership, update: membership });
       }
+
+      // Chat và thông báo: yêu cầu → hội thoại (supertype trước subtype) → tin nhắn → thông báo.
+      for (const request of demoChatRequests) {
+        await tx.chatRequest.upsert({ where: { id: request.id! }, create: request, update: request });
+      }
+      for (const { conversationId, teamId, createdAt } of demoTeamConversations) {
+        await tx.conversation.upsert({
+          where: { id: conversationId },
+          create: { id: conversationId, kind: 'TEAM', createdAt },
+          update: { kind: 'TEAM', createdAt },
+        });
+        await tx.teamConversation.upsert({ where: { conversationId }, create: { conversationId, teamId }, update: { teamId } });
+      }
+      for (const { conversationId, requestId, createdAt } of demoDirectConversations) {
+        await tx.conversation.upsert({
+          where: { id: conversationId },
+          create: { id: conversationId, kind: 'DIRECT', createdAt },
+          update: { kind: 'DIRECT', createdAt },
+        });
+        await tx.directConversation.upsert({ where: { conversationId }, create: { conversationId, requestId }, update: { requestId } });
+      }
+      for (const message of demoMessages) {
+        await tx.message.upsert({ where: { id: message.id! }, create: message, update: message });
+      }
+      for (const notification of demoNotifications) {
+        await tx.notification.upsert({ where: { id: notification.id! }, create: notification, update: notification });
+      }
     },
     { timeout: 30_000 },
   );
@@ -74,5 +110,9 @@ export async function seedDemoData(prisma: PrismaClient) {
     memberships: demoMemberships.length,
     posts: demoPosts.length,
     applications: demoApplications.length,
+    chatRequests: demoChatRequests.length,
+    conversations: demoTeamConversations.length + demoDirectConversations.length,
+    messages: demoMessages.length,
+    notifications: demoNotifications.length,
   };
 }
