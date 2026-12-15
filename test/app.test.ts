@@ -2,6 +2,7 @@ import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { DEMO_IDS } from '../prisma/demo-data.js';
 import { createApp } from '../src/app.js';
 
 describe('Multition API', () => {
@@ -82,6 +83,18 @@ describe('Multition API', () => {
         responses: { 401: { content: { 'application/problem+json': { schema: { type: 'object' } } } } },
       } },
     });
+  });
+
+  it('pre-fills messaging request bodies with seed-backed examples', async () => {
+    const response = await request(app.getHttpServer()).get('/api-docs-json').expect(200);
+    const example = (path: string) => response.body.paths[path].post.requestBody.content['application/json'].schema.example;
+    expect(example('/v1/chat-requests')).toEqual({
+      recipientId: DEMO_IDS.users.khanh,
+      text: expect.any(String),
+      recruitmentPostId: DEMO_IDS.posts.laXanhDesignOpen,
+    });
+    expect(example('/v1/chat-requests/{requestId}/decision')).toEqual({ decision: 'ACCEPT' });
+    expect(example('/v1/conversations/{conversationId}/messages')).toEqual({ text: expect.any(String) });
   });
 
   it('documents the messaging endpoints with retry keys and problem responses', async () => {

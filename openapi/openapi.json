@@ -924,6 +924,11 @@
                     "format": "uuid",
                     "description": "Optional post context."
                   }
+                },
+                "example": {
+                  "recipientId": "a1000000-0000-4000-8000-000000000007",
+                  "text": "Chào bạn, mình muốn hỏi thêm về vai trò thiết kế của đội.",
+                  "recruitmentPostId": "b1000000-0000-4000-8000-000000000004"
                 }
               }
             }
@@ -1911,6 +1916,9 @@
                       "BLOCK"
                     ]
                   }
+                },
+                "example": {
+                  "decision": "ACCEPT"
                 }
               }
             }
@@ -3833,6 +3841,9 @@
                     "maxLength": 2000,
                     "description": "Plain text, trimmed before validation. Whitespace-only text is invalid."
                   }
+                },
+                "example": {
+                  "text": "Tối nay mình gửi bản prototype để cả đội xem nhé."
                 }
               }
             }

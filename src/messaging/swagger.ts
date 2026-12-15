@@ -65,6 +65,10 @@ const messageText = {
   description: 'Plain text, trimmed before validation. Whitespace-only text is invalid.',
 } as const;
 
+/*
+ * Example lấy từ seed demo (prisma/SEED.md) để "Try it out" trên Swagger chạy được ngay với dữ liệu local:
+ * Khánh (a1…007) là trưởng đội Lá Xanh, bài b1…004 đang mở. test/app.test.ts kiểm tra các ID này khớp DEMO_IDS.
+ */
 export const sendChatRequestBody = {
   type: 'object', additionalProperties: false, required: ['recipientId', 'text'],
   properties: {
@@ -72,15 +76,22 @@ export const sendChatRequestBody = {
     text: messageText,
     recruitmentPostId: { type: 'string', format: 'uuid', description: 'Optional post context.' },
   },
+  example: {
+    recipientId: 'a1000000-0000-4000-8000-000000000007',
+    text: 'Chào bạn, mình muốn hỏi thêm về vai trò thiết kế của đội.',
+    recruitmentPostId: 'b1000000-0000-4000-8000-000000000004',
+  },
 } as const;
 
 export const chatRequestDecisionBody = {
   type: 'object', additionalProperties: false, required: ['decision'],
   properties: { decision: { type: 'string', enum: ['ACCEPT', 'IGNORE', 'BLOCK'] } },
+  example: { decision: 'ACCEPT' },
 } as const;
 
 export const sendMessageBody = {
   type: 'object', additionalProperties: false, required: ['text'], properties: { text: messageText },
+  example: { text: 'Tối nay mình gửi bản prototype để cả đội xem nhé.' },
 } as const;
 
 export function ApiJsonBody(schema: Record<string, unknown>) {
