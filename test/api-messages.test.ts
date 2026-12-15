@@ -71,9 +71,9 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('messages API', () => {
       sendMessage(b, abConversation, 'gửi trùng', key),
       sendMessage(b, abConversation, 'gửi trùng', key),
     ]);
-    const statuses = responses.map((r) => r.status).sort();
-    expect(statuses[0]).toBe(201);
-    expect([200, 409]).toContain(statuses[1]);
+    const statuses = responses.map((r) => r.status);
+    expect(statuses.filter((status) => status === 201)).toHaveLength(1);
+    expect([200, 409]).toContain(statuses.find((status) => status !== 201));
     const late = responses.find((r) => r.status === 409);
     if (late) expect(late.body.code).toBe('REQUEST_IN_PROGRESS');
     expect(await api.database.message.count({ where: { conversationId: abConversation, text: 'gửi trùng' } })).toBe(1);
