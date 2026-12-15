@@ -9,6 +9,8 @@ export function createOpenApi(app: INestApplication) {
     .setOpenAPIVersion('3.1.0')
     .addServer('/')
     .addTag('System', 'Service health and database readiness.')
+    .addTag('Profiles', 'Current account and onboarding state.')
+    .addBearerAuth({ type: 'http', scheme: 'bearer', bearerFormat: 'JWT' }, 'SupabaseBearer')
     .build();
   const document = SwaggerModule.createDocument(app, config);
   const license = { name: 'Private course project', identifier: 'LicenseRef-Proprietary' };

@@ -1,11 +1,15 @@
 import 'reflect-metadata';
 
-import { Controller, Get, Module, Req, UseGuards, type INestApplication } from '@nestjs/common';
+import { Body, Controller, Get, Module, Param, ParseUUIDPipe, Post, Req, UseGuards, type INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { Type } from 'class-transformer';
+import { IsString, ValidateNested } from 'class-validator';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { DEMO_IDS, demoCvs } from '../prisma/demo-data.js';
+import { seedDemoData } from '../prisma/demo-seed.js';
 import type { AuthenticatedRequest } from '../src/auth/supabase-auth.guard.js';
 
 const projectUrl = 'https://multition-auth-test.supabase.co';
@@ -16,6 +20,7 @@ const keyId = 'local-auth-test';
 
 describe('Supabase JWT guard', () => {
   let app: INestApplication;
+  let runtime: INestApplication | undefined;
   let privateKey: CryptoKey;
 
   beforeAll(async () => {
@@ -30,26 +35,72 @@ describe('Supabase JWT guard', () => {
     }));
 
     const { AuthModule } = await import('../src/auth/auth.module.js');
+    const { DatabaseModule } = await import('../src/database.module.js');
     const { SupabaseAuthGuard } = await import('../src/auth/supabase-auth.guard.js');
+    const { ProfileRequiredGuard } = await import('../src/auth/profile-required.guard.js');
+    const { ApiExceptionFilter } = await import('../src/http/api-exception.filter.js');
+    const { createApiValidationPipe } = await import('../src/http/api-validation.pipe.js');
 
-    @Controller('test-session')
+    class NestedInput {
+      @IsString()
+      title!: string;
+    }
+
+    class TestInput {
+      @Type(() => NestedInput)
+      @ValidateNested()
+      nested!: NestedInput;
+    }
+
+    @Controller('v1/test-session')
     @UseGuards(SupabaseAuthGuard)
     class TestSessionController {
       @Get()
       getSession(@Req() req: AuthenticatedRequest) {
         return req.auth;
       }
+
+      @Get('profile-required')
+      @UseGuards(ProfileRequiredGuard)
+      protectedRoute() {
+        return { ok: true };
+      }
+
+      @Get('items/:id')
+      readItem(@Param('id', ParseUUIDPipe) id: string) {
+        return { id };
+      }
+
+      @Post('validated')
+      validate(@Body() body: unknown) {
+        return createApiValidationPipe().transform(body, { type: 'body', metatype: TestInput });
+      }
+
+      @Get('failure')
+      failure() {
+        throw new Error('Sensitive internal error detail');
+      }
     }
 
-    @Module({ imports: [AuthModule], controllers: [TestSessionController] })
+    @Module({ imports: [AuthModule, DatabaseModule], controllers: [TestSessionController] })
     class TestAuthModule {}
 
     app = await NestFactory.create(TestAuthModule, { logger: false, abortOnError: false });
+    app.useGlobalFilters(new ApiExceptionFilter(app.getHttpAdapter()));
     await app.listen(0, '127.0.0.1');
+
+    if (process.env.DATABASE_URL) {
+      const { createApp } = await import('../src/app.js');
+      const { DatabaseService } = await import('../src/database.service.js');
+      runtime = await createApp();
+      await seedDemoData(runtime.get(DatabaseService));
+      await runtime.listen(0, '127.0.0.1');
+    }
   });
 
   afterAll(async () => {
     await app?.close();
+    await runtime?.close();
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   });
@@ -65,8 +116,8 @@ describe('Supabase JWT guard', () => {
     }).setProtectedHeader({ alg: 'ES256', kid: keyId }).sign(key);
   }
 
-  function getSession(token?: string) {
-    const query = request(app.getHttpServer()).get('/test-session');
+  function getSession(token?: string, route = '/v1/test-session') {
+    const query = request(app.getHttpServer()).get(route);
     return token ? query.set('Authorization', `Bearer ${token}`) : query;
   }
 
@@ -102,5 +153,67 @@ describe('Supabase JWT guard', () => {
   it('rejects a signature made with a different private key', async () => {
     const otherKeys = await generateKeyPair('ES256');
     await getSession(await sign({}, otherKeys.privateKey)).expect(401);
+  });
+
+  it('reports an invalid path ID as 400 and an invalid nested field as 422', async () => {
+    const token = await sign();
+    const pathError = await getSession(token, '/v1/test-session/items/invalid').expect(400);
+    expect(pathError.body).toMatchObject({ code: 'INVALID_REQUEST' });
+
+    const inputError = await request(app.getHttpServer()).post('/v1/test-session/validated')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ nested: { title: 42 } })
+      .expect(422);
+    expect(inputError.body).toMatchObject({
+      code: 'VALIDATION_FAILED',
+      errors: [{ field: 'nested.title', message: expect.any(String) }],
+    });
+  });
+
+  it('returns a generic 500 with a request ID for an unexpected exception', async () => {
+    const response = await getSession(await sign(), '/v1/test-session/failure').expect(500);
+    expect(response.body).toMatchObject({ code: 'INTERNAL_ERROR', requestId: response.headers['x-request-id'] });
+    expect(response.text).not.toContain('Sensitive internal error detail');
+  });
+
+  describe.runIf(Boolean(process.env.DATABASE_URL))('onboarding', () => {
+    it('admits a new signed-in account to /v1/me and gates business endpoints', async () => {
+      if (!runtime) throw new Error('The runtime test API was not started');
+      const token = await sign({ sub: adminId });
+      const response = await request(runtime.getHttpServer()).get('/v1/me')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200)
+        .expect('Cache-Control', 'no-store');
+      expect(response.body).toEqual({ userId: adminId, profile: null, cv: null, canModerateCompetitions: true });
+
+      const blocked = await getSession(token, '/v1/test-session/profile-required').expect(403);
+      expect(blocked.body).toMatchObject({ code: 'PROFILE_REQUIRED' });
+      await getSession(undefined, '/v1/test-session/profile-required').expect(401);
+    });
+
+    it('returns the signed-in profile and only the current CV metadata', async () => {
+      if (!runtime) throw new Error('The runtime test API was not started');
+      const token = await sign({ sub: DEMO_IDS.users.an });
+      const response = await request(runtime.getHttpServer()).get('/v1/me')
+        .set('Authorization', `Bearer ${token}`).expect(200);
+      const currentCv = demoCvs.find((cv) => cv.id === DEMO_IDS.cvs.anCurrent);
+      expect(response.body).toMatchObject({
+        userId: DEMO_IDS.users.an,
+        canModerateCompetitions: false,
+        profile: {
+          userId: DEMO_IDS.users.an, updatedAt: expect.stringMatching(/Z$/),
+          data: {
+            displayName: 'Nguyễn Minh An',
+            availability: { mode: 'HYBRID', minHoursPerWeek: 8, maxHoursPerWeek: 12 },
+            skills: ['React Native', 'TypeScript', 'Figma'],
+          },
+        },
+      });
+      expect(response.body.cv).toEqual({
+        id: DEMO_IDS.cvs.anCurrent, fileName: currentCv?.fileName, sizeBytes: currentCv?.sizeBytes,
+        uploadedAt: '2026-11-10T03:00:00.000Z',
+      });
+      await getSession(token, '/v1/test-session/profile-required').expect(200);
+    });
   });
 });

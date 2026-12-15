@@ -2,7 +2,7 @@
 
 **Nguồn triển khai** là [mvp-v1.yaml](mvp-v1.yaml), đặc tả OpenAPI 3.1 dựa trên nghiệp vụ Assignment 3 của Multition. Mobile dùng các kiểu request và response từ đặc tả này. Backend triển khai đúng mã lỗi, quyền và hành vi khi dữ liệu thay đổi đồng thời. [OpenAPI 3.1](https://spec.openapis.org/oas/v3.1.1.html)
 
-[openapi.json](openapi.json) là bản xuất từ các controller NestJS. Trong scaffold hiện tại, Swagger tại `/api-docs` dùng bản này và mô tả `GET /health` cùng `GET /ready`. Contract nghiệp vụ dùng tiền tố `/v1`.
+[openapi.json](openapi.json) là bản xuất từ các controller NestJS. Swagger tại `/api-docs` trình bày các endpoint đã hiện thực, gồm `GET /health`, `GET /ready` và `GET /v1/me`. Contract nghiệp vụ dùng tiền tố `/v1`.
 
 ## Danh mục endpoint
 
