@@ -1,6 +1,6 @@
 # Multition API
 
-Backend NestJS trên Express adapter, Node.js 24, TypeScript và Prisma ORM 7. Compose dùng PostgreSQL 18 cho local. Repo hiện có scaffold với health, readiness và OpenAPI.
+Backend NestJS trên Express adapter, Node.js 24, TypeScript và Prisma ORM 7. Compose dùng PostgreSQL 18 cho local. Swagger mô tả các route health, readiness và lấy hồ sơ phiên hiện tại.
 
 Xem [AGENTS.md](AGENTS.md) khi bắt đầu issue với agent.
 
@@ -34,7 +34,14 @@ Cách dựng DB trống, bảng ràng buộc và ID demo nằm ở [prisma/SEED.
 - Đặt `SUPABASE_URL` là URL HTTPS của project. NestJS lấy khóa công khai tại `/auth/v1/.well-known/jwks.json` và kiểm tra chữ ký `ES256` hoặc `RS256`, issuer, audience `authenticated`, thời hạn và subject. [Supabase signing keys](https://supabase.com/docs/guides/auth/signing-keys)
 - `ADMIN_USER_IDS` nhận danh sách UUID `sub` phân tách bằng dấu phẩy. Để trống nếu môi trường chưa có người quản trị.
 - Module chứa endpoint cần đăng nhập import `AuthModule`, đặt `@UseGuards(SupabaseAuthGuard)` và đọc `req.auth` từ `AuthenticatedRequest`. Controller quản trị kiểm tra `req.auth.canModerateCompetitions`; các quyền còn lại do service nghiệp vụ quyết định.
-- `test/auth.test.ts` gọi guard qua HTTP với JWKS và token ký cho test. Thêm `GET /v1/me` trong module hồ sơ khi Prisma có dữ liệu profile và metadata CV theo hợp đồng MVP.
+- `GET /v1/me` lấy hồ sơ và metadata CV hiện hành theo `sub` đã xác minh. Nếu chưa onboarding, response có `profile: null` và `cv: null`. `PUT /v1/me/profile` khi được triển khai cũng chỉ cần `SupabaseAuthGuard` để tài khoản mới lưu hồ sơ được.
+
+## Dùng chung cho endpoint MVP
+
+- **Lỗi HTTP.** Dùng [`ApiProblem`](src/http/api-problem.ts) với mã nghiệp vụ trong OpenAPI. Bộ lọc chuyển lỗi của `/v1` sang `application/problem+json`, dùng chung ID với header `X-Request-ID`. Dùng `ParseUUIDPipe` cho ID trên đường dẫn để trả `400 INVALID_REQUEST`. DTO không đạt validation trả `422 VALIDATION_FAILED` cùng đường dẫn trường như `post.closesAt`.
+- **Hồ sơ và quyền.** Module nghiệp vụ import `AuthModule` và `DatabaseModule`, áp dụng `@UseGuards(SupabaseAuthGuard, ProfileRequiredGuard)` cho các endpoint yêu cầu onboarding. Service kiểm tra quyền đội, hội thoại hoặc tài nguyên trong thao tác nghiệp vụ.
+- **Phân trang.** Gọi [`createCursorPage`](src/http/cursor-page.ts) với `cursor`, `limit`, tên danh sách, ID tài khoản hiện tại và tham số lọc đã chuẩn hóa. Query Prisma dùng `page.take` và giới hạn theo `page.after` với thứ tự ghi trong OpenAPI. `page.finish` lấy mốc từ dòng cuối trả về. Ví dụ truy vấn chat trong [test phân trang](test/database-chat.test.ts) sắp xếp theo `createdAt` rồi `id`. Kiểm tra quyền truy cập và giới hạn phạm vi dữ liệu ở mỗi trang.
+- **Retry với cùng key.** Import `IdempotencyModule` và gọi [`IdempotencyService.execute`](src/idempotency/idempotency.service.ts) với `userId` đã xác thực, HTTP method, đường dẫn cụ thể và header `Idempotency-Key`. Tính dấu vân tay từ JSON đã giải mã hoặc từ tên và nội dung tệp. Callback `write` dùng transaction được truyền vào cho bản ghi nghiệp vụ và thông báo. Callback `replay` kiểm tra lại quyền và đọc kết quả hiện tại. Controller trả status `201` hoặc `200` theo kết quả thực thi. [Test gửi lại tin nhắn](test/idempotency.test.ts)
 
 ## Schema, OpenAPI và kiểm thử
 

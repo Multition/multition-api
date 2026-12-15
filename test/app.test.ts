@@ -29,11 +29,58 @@ describe('Multition API', () => {
     expect(response.body).toEqual({ error: 'NOT_FOUND', message: 'Route not found.' });
   });
 
+  it('normalizes a missing /v1 route with the same request ID as the response header', async () => {
+    const response = await request(app.getHttpServer()).get('/v1/not-implemented').expect(404)
+      .expect('Content-Type', /application\/problem\+json/)
+      .expect('Cache-Control', 'no-store');
+    expect(response.body).toEqual({
+      type: 'urn:multition:problem:not-found',
+      title: 'Not found',
+      status: 404,
+      code: 'NOT_FOUND',
+      detail: 'The requested resource is unavailable.',
+      requestId: response.headers['x-request-id'],
+    });
+  });
+
+  it('returns 400 Problem Details for malformed JSON', async () => {
+    const response = await request(app.getHttpServer()).post('/v1/me/profile')
+      .set('Content-Type', 'application/json')
+      .send('{"profile":')
+      .expect(400)
+      .expect('Content-Type', /application\/problem\+json/);
+    expect(response.body).toMatchObject({ code: 'INVALID_REQUEST', requestId: response.headers['x-request-id'] });
+  });
+
+  it('requires a token on the live /v1/me endpoint', async () => {
+    const response = await request(app.getHttpServer()).get('/v1/me')
+      .expect(401)
+      .expect('WWW-Authenticate', 'Bearer')
+      .expect('Cache-Control', 'no-store');
+    expect(response.body).toMatchObject({ code: 'UNAUTHENTICATED', requestId: response.headers['x-request-id'] });
+  });
+
+  it('attaches the shared headers to a v1 CORS preflight', async () => {
+    const allowedOrigin = (process.env.CORS_ORIGIN ?? 'http://localhost:5173').split(',')[0]!.trim();
+    await request(app.getHttpServer()).options('/v1/me')
+      .set('Origin', allowedOrigin)
+      .set('Access-Control-Request-Method', 'GET')
+      .set('Access-Control-Request-Headers', 'authorization')
+      .expect(204)
+      .expect('Cache-Control', 'no-store')
+      .expect('X-Request-ID', /^[a-f0-9-]{36}$/);
+  });
+
   it('serves OpenAPI for the running service', async () => {
     const response = await request(app.getHttpServer()).get('/api-docs-json').expect(200);
     expect(response.body.paths).toMatchObject({
       '/health': { get: { operationId: 'getHealth' } },
       '/ready': { get: { operationId: 'getReadiness' } },
+      '/v1/me': { get: {
+        operationId: 'getMe',
+        security: [{ SupabaseBearer: [] }],
+        responses: { 401: { content: { 'application/problem+json': { schema: { type: 'object' } } } } },
+      } },
     });
   });
 

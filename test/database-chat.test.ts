@@ -7,10 +7,12 @@ import 'dotenv/config';
 import { PrismaPg } from '@prisma/adapter-pg';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 
 import { DEMO_IDS as ID } from '../prisma/demo-data.js';
 import { seedDemoData } from '../prisma/demo-seed.js';
 import { PrismaClient } from '../src/generated/prisma/client.js';
+import { createCursorPage } from '../src/http/cursor-page.js';
 
 const url = process.env.DATABASE_URL;
 const uuid = (n: number) => `99999999-0000-4000-8000-${String(200 + n).padStart(12, '0')}`;
@@ -74,12 +76,33 @@ describe.runIf(Boolean(url))('chat, notification and idempotency schema', () => 
     });
 
     it('pages messages newest first and counts unread notifications', async () => {
-      const page = await prisma.message.findMany({
-        where: { conversationId: ID.conversations.novaTeam },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        take: 2,
-      });
-      expect(page.map((m) => m.id)).toEqual([ID.messages.novaDungData, ID.messages.novaChiBackend]);
+      const conversationId = ID.conversations.novaTeam;
+      const scope = { list: 'conversation-messages', userId: ID.users.binh, filters: { conversationId } };
+      const position = z.object({ createdAt: z.iso.datetime(), id: z.uuid() });
+
+      async function getPage(cursor?: string | null) {
+        const page = createCursorPage({ limit: 1, cursor }, scope, position);
+        const after = page.after;
+        const earlier = after && new Date(after.createdAt);
+        const rows = await prisma.message.findMany({
+          where: {
+            conversationId,
+            OR: after && earlier ? [
+              { createdAt: { lt: earlier } },
+              { createdAt: earlier, id: { lt: after.id } },
+            ] : undefined,
+          },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          take: page.take,
+        });
+        return page.finish(rows, ({ createdAt, id }) => ({ createdAt: createdAt.toISOString(), id }));
+      }
+
+      const first = await getPage();
+      expect(first.nextCursor).toEqual(expect.any(String));
+      const second = await getPage(first.nextCursor);
+      expect([...first.items, ...second.items].map((m) => m.id))
+        .toEqual([ID.messages.novaDungData, ID.messages.novaChiBackend]);
       expect(await prisma.notification.count({ where: { recipientId: ID.users.binh, readAt: null } })).toBe(1);
       expect(await prisma.notification.count({ where: { recipientId: ID.users.linh, readAt: null } })).toBe(1);
     });

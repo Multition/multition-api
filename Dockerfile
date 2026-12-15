@@ -8,6 +8,7 @@ RUN npm ci
 COPY tsconfig.json tsconfig.build.json ./
 COPY prisma.config.ts ./
 COPY prisma ./prisma
+COPY openapi/generated/mvp-v1.d.ts ./openapi/generated/mvp-v1.d.ts
 COPY src ./src
 RUN npm run build
 

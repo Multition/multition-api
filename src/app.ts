@@ -1,45 +1,25 @@
 import 'reflect-metadata';
 
-import {
-  Catch,
-  NotFoundException,
-  ValidationPipe,
-  type ArgumentsHost,
-  type ExceptionFilter,
-} from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+
 import { NestFactory } from '@nestjs/core';
 import { ExpressAdapter, type NestExpressApplication } from '@nestjs/platform-express';
 import { SwaggerModule } from '@nestjs/swagger';
+import type { NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
 import { pinoHttp } from 'pino-http';
-import { randomUUID } from 'node:crypto';
-import type { Response } from 'express';
 
 import { AppModule } from './app.module.js';
 import { env } from './config/env.js';
+import { ApiExceptionFilter } from './http/api-exception.filter.js';
+import { createApiValidationPipe } from './http/api-validation.pipe.js';
 import { logger } from './lib/logger.js';
 import { createOpenApi } from './openapi.js';
-
-@Catch(NotFoundException)
-class NotFoundFilter implements ExceptionFilter {
-  catch(exception: NotFoundException, host: ArgumentsHost) {
-    const response = host.switchToHttp().getResponse<Response>().status(404);
-    if (exception.message.startsWith('Cannot ')) {
-      response.json({ error: 'NOT_FOUND', message: 'Route not found.' });
-      return;
-    }
-    response.json(exception.getResponse());
-  }
-}
 
 export async function createApp() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, new ExpressAdapter());
   app.disable('x-powered-by');
   app.use(helmet());
-  app.enableCors({
-    origin: env.CORS_ORIGIN.split(',').map((origin) => origin.trim()),
-    exposedHeaders: ['X-Request-ID'],
-  });
   app.use(pinoHttp({
     logger,
     genReqId: (_request, response) => {
@@ -52,8 +32,16 @@ export async function createApp() {
       res: (response) => ({ statusCode: response.statusCode }),
     },
   }));
-  app.useGlobalFilters(new NotFoundFilter());
-  app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+  app.use('/v1', (_request: Request, response: Response, next: NextFunction) => {
+    response.setHeader('Cache-Control', 'no-store');
+    next();
+  });
+  app.enableCors({
+    origin: env.CORS_ORIGIN.split(',').map((origin) => origin.trim()),
+    exposedHeaders: ['X-Request-ID'],
+  });
+  app.useGlobalFilters(new ApiExceptionFilter(app.getHttpAdapter()));
+  app.useGlobalPipes(createApiValidationPipe());
   SwaggerModule.setup('api-docs', app, () => createOpenApi(app));
   return app;
 }

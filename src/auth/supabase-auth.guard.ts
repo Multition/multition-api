@@ -1,9 +1,8 @@
-import { randomUUID } from 'node:crypto';
-
-import { HttpException, Inject, Injectable, type CanActivate, type ExecutionContext } from '@nestjs/common';
+import { Inject, Injectable, UnauthorizedException, type CanActivate, type ExecutionContext } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { errors } from 'jose';
 
+import { ApiProblem } from '../http/api-problem.js';
 import { logger } from '../lib/logger.js';
 import { SupabaseTokenVerifier, type AuthenticatedUser } from './supabase-token-verifier.js';
 
@@ -39,30 +38,18 @@ export class SupabaseAuthGuard implements CanActivate {
         }
       } catch (error) {
         if (!(error instanceof errors.JOSEError && invalidTokenCodes.has(error.code))) {
-          const requestId = String(request.id ?? randomUUID());
-          logger.warn({ requestId }, 'Supabase JWT verification unavailable');
-          response.type('application/problem+json');
-          throw new HttpException({
-            type: 'urn:multition:problem:service-unavailable',
+          logger.warn({ requestId: request.id }, 'Supabase JWT verification unavailable');
+          throw new ApiProblem({
             title: 'Authentication unavailable',
             status: 503,
             code: 'SERVICE_UNAVAILABLE',
             detail: 'Token verification is temporarily unavailable. Try again later.',
-            requestId,
-          }, 503);
+          });
         }
       }
     }
 
     response.setHeader('WWW-Authenticate', token ? 'Bearer error="invalid_token"' : 'Bearer');
-    response.type('application/problem+json');
-    throw new HttpException({
-      type: 'urn:multition:problem:unauthenticated',
-      title: 'Authentication required',
-      status: 401,
-      code: 'UNAUTHENTICATED',
-      detail: 'A valid Multition access token is required.',
-      requestId: String(request.id ?? randomUUID()),
-    }, 401);
+    throw new UnauthorizedException();
   }
 }
