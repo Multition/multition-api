@@ -1,5 +1,7 @@
 import 'reflect-metadata';
 
+import { randomUUID } from 'node:crypto';
+
 import { Body, Controller, Get, Module, Param, ParseUUIDPipe, Post, Req, UseGuards, type INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { Type } from 'class-transformer';
@@ -8,9 +10,8 @@ import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { DEMO_IDS, demoCvs } from '../prisma/demo-data.js';
-import { seedDemoData } from '../prisma/demo-seed.js';
 import type { AuthenticatedRequest } from '../src/auth/supabase-auth.guard.js';
+import type { DatabaseService } from '../src/database.service.js';
 
 const projectUrl = 'https://multition-auth-test.supabase.co';
 const issuer = `${projectUrl}/auth/v1`;
@@ -21,7 +22,13 @@ const keyId = 'local-auth-test';
 describe('Supabase JWT guard', () => {
   let app: INestApplication;
   let runtime: INestApplication | undefined;
+  let database: DatabaseService | undefined;
   let privateKey: CryptoKey;
+  const profiledUserId = randomUUID();
+  const currentCv = {
+    id: randomUUID(), fileName: 'Multition_Test_CV.pdf', sizeBytes: 204_800,
+    uploadedAt: new Date('2026-11-10T03:00:00Z'),
+  };
 
   beforeAll(async () => {
     vi.stubEnv('SUPABASE_URL', projectUrl);
@@ -91,18 +98,38 @@ describe('Supabase JWT guard', () => {
 
     if (process.env.DATABASE_URL) {
       const { createApp } = await import('../src/app.js');
-      const { DatabaseService } = await import('../src/database.service.js');
+      const { DatabaseService: DatabaseProvider } = await import('../src/database.service.js');
       runtime = await createApp();
-      await seedDemoData(runtime.get(DatabaseService));
+      database = runtime.get<DatabaseService>(DatabaseProvider);
+      await database.userProfile.create({
+        data: {
+          userId: profiledUserId,
+          displayName: 'Nguyễn Minh An',
+          availabilityMode: 'HYBRID',
+          minHoursPerWeek: 8,
+          maxHoursPerWeek: 12,
+          skills: { create: ['React Native', 'TypeScript', 'Figma'].map((skillName, position) => ({ skillName, position })) },
+          cvDocuments: { create: [
+            {
+              objectKey: `test/${profiledUserId}/retired.pdf`, fileName: 'Retired_CV.pdf', sizeBytes: 100_000,
+              uploadedAt: new Date('2026-10-21T03:00:00Z'), retiredAt: currentCv.uploadedAt,
+            },
+            { ...currentCv, objectKey: `test/${profiledUserId}/current.pdf` },
+          ] },
+        },
+      });
       await runtime.listen(0, '127.0.0.1');
     }
   });
 
   afterAll(async () => {
-    await app?.close();
-    await runtime?.close();
-    vi.unstubAllGlobals();
-    vi.unstubAllEnvs();
+    try {
+      await database?.userProfile.deleteMany({ where: { userId: profiledUserId } });
+    } finally {
+      await Promise.all([app?.close(), runtime?.close()]);
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
   });
 
   function sign(overrides = {}, key = privateKey) {
@@ -193,15 +220,14 @@ describe('Supabase JWT guard', () => {
 
     it('returns the signed-in profile and only the current CV metadata', async () => {
       if (!runtime) throw new Error('The runtime test API was not started');
-      const token = await sign({ sub: DEMO_IDS.users.an });
+      const token = await sign({ sub: profiledUserId });
       const response = await request(runtime.getHttpServer()).get('/v1/me')
         .set('Authorization', `Bearer ${token}`).expect(200);
-      const currentCv = demoCvs.find((cv) => cv.id === DEMO_IDS.cvs.anCurrent);
       expect(response.body).toMatchObject({
-        userId: DEMO_IDS.users.an,
+        userId: profiledUserId,
         canModerateCompetitions: false,
         profile: {
-          userId: DEMO_IDS.users.an, updatedAt: expect.stringMatching(/Z$/),
+          userId: profiledUserId, updatedAt: expect.stringMatching(/Z$/),
           data: {
             displayName: 'Nguyễn Minh An',
             availability: { mode: 'HYBRID', minHoursPerWeek: 8, maxHoursPerWeek: 12 },
@@ -210,8 +236,8 @@ describe('Supabase JWT guard', () => {
         },
       });
       expect(response.body.cv).toEqual({
-        id: DEMO_IDS.cvs.anCurrent, fileName: currentCv?.fileName, sizeBytes: currentCv?.sizeBytes,
-        uploadedAt: '2026-11-10T03:00:00.000Z',
+        ...currentCv,
+        uploadedAt: currentCv.uploadedAt.toISOString(),
       });
       await getSession(token, '/v1/test-session/profile-required').expect(200);
     });

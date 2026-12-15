@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { DEMO_IDS as ID } from '../prisma/demo-data.js';
-import { seedDemoData } from '../prisma/demo-seed.js';
+import { DEMO_SEED_LOCK, seedDemoData } from '../prisma/demo-seed.js';
 import { PrismaClient } from '../src/generated/prisma/client.js';
 import { createCursorPage } from '../src/http/cursor-page.js';
 
@@ -25,6 +25,7 @@ describe.runIf(Boolean(url))('chat, notification and idempotency schema', () => 
   async function sqlState(...statements: string[]): Promise<string | null> {
     await db.query('BEGIN');
     try {
+      await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [DEMO_SEED_LOCK]);
       for (const sql of statements) await db.query(sql);
       return null;
     } catch (error) {
@@ -215,6 +216,7 @@ describe.runIf(Boolean(url))('chat, notification and idempotency schema', () => 
       // Ghi lặp bằng ON CONFLICT DO NOTHING không lỗi và không thêm dòng.
       await db.query('BEGIN');
       try {
+        await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [DEMO_SEED_LOCK]);
         const result = await db.query(
           `${notify(24, 'APPLICATION_ACCEPTED', 'application_id', ID.applications.chiToNovaBackendAccepted)} ON CONFLICT DO NOTHING`,
         );
