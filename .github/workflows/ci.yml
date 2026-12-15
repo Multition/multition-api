@@ -42,7 +42,9 @@ jobs:
         run: git diff --exit-code -- openapi/openapi.json openapi/generated
       - run: npm run typecheck
       - run: npm run db:migrate:prod
+      - run: npm run db:drift
       - run: npm test
+      - run: npm run test:concurrency
       - run: npm run build
 
   images:
