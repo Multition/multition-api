@@ -42,7 +42,7 @@ Cách dựng DB trống, bảng ràng buộc và ID demo nằm ở [prisma/SEED.
 - **Hồ sơ và quyền.** Module nghiệp vụ import `AuthModule` và `DatabaseModule`, áp dụng `@UseGuards(SupabaseAuthGuard, ProfileRequiredGuard)` cho các endpoint yêu cầu onboarding. Service kiểm tra quyền đội, hội thoại hoặc tài nguyên trong thao tác nghiệp vụ.
 - **Phân trang.** Gọi [`createCursorPage`](src/http/cursor-page.ts) với `cursor`, `limit`, tên danh sách, ID tài khoản hiện tại và tham số lọc đã chuẩn hóa. Query Prisma dùng `page.take` và giới hạn theo `page.after` với thứ tự ghi trong OpenAPI. `page.finish` lấy mốc từ dòng cuối trả về. Ví dụ truy vấn chat trong [test phân trang](test/database-chat.test.ts) sắp xếp theo `createdAt` rồi `id`. Kiểm tra quyền truy cập và giới hạn phạm vi dữ liệu ở mỗi trang.
 - **Retry với cùng key.** Import `IdempotencyModule` và gọi [`IdempotencyService.execute`](src/idempotency/idempotency.service.ts) với `userId` đã xác thực, HTTP method, đường dẫn cụ thể và header `Idempotency-Key`. Tính dấu vân tay từ JSON đã giải mã hoặc từ tên và nội dung tệp. Callback `write` dùng transaction được truyền vào cho bản ghi nghiệp vụ và thông báo. Callback `replay` kiểm tra lại quyền và đọc kết quả hiện tại. Controller trả status `201` hoặc `200` theo kết quả thực thi. [Test gửi lại tin nhắn](test/idempotency.test.ts)
-- **Thông báo.** Gọi [`recordNotifications(tx, items)`](src/notifications/record-notifications.ts) trong transaction nghiệp vụ, mỗi mục gồm người nhận, người thực hiện, `type` và đúng một nguồn (`applicationId`, `chatRequestId`, `messageId` hoặc `recruitmentPostId`) khớp loại. Gọi lại cho cùng sự kiện không tạo bản trùng, và hàm bỏ qua thông báo gửi cho chính người thực hiện.
+- **Thông báo.** Gọi [`recordNotifications(tx, items)`](src/notifications/record-notifications.ts) trong transaction nghiệp vụ, mỗi mục gồm người nhận, người thực hiện, `type` và đúng một nguồn (`applicationId`, `chatRequestId`, `messageId` hoặc `recruitmentPostId`) khớp loại. Gọi lại cho cùng sự kiện không tạo bản trùng, và hàm bỏ qua thông báo gửi cho chính người thực hiện. Với quyết định xác minh, từ chối hoặc gộp cuộc thi, gọi [`recordCompetitionDecisionNotifications(tx, { teamIds, type, actorId })`](src/notifications/record-competition-decision.ts) sau khi đã đóng bài và đơn: hàm tìm trưởng đội hiện tại và bài gần nhất của từng đội.
 - **Swagger.** Script `contracts:generate` chạy bằng `tsx` nên không có decorator metadata. Khai báo tham số và body bằng `@ApiParam`, `@ApiQuery`, `@ApiBody` để `openapi.json` có đủ tham số, theo mẫu [src/messaging/swagger.ts](src/messaging/swagger.ts).
 
 ## API đọc cuộc thi
@@ -141,6 +141,20 @@ Swagger tại `/api-docs` mô tả đầy đủ payload và response quản lý 
 - `GET /v1/teams/{teamId}/recruitment-posts` trả các bài hiện tại và lịch sử cho trưởng đội, có bộ lọc `status`, phân trang và số đơn chờ. Bài qua hạn xuất hiện với trạng thái hiệu lực `EXPIRED`.
 
 Các endpoint đọc phù hợp với màn **Đội & bài đăng của tôi** trên mobile. Mỗi lần đọc kiểm tra lại tư cách thành viên theo dữ liệu hiện tại.
+
+## API chat và thông báo
+
+- **Chat đội.** `GET /v1/conversations?kind=TEAM`, `GET /v1/conversations/{id}`, `GET`/`POST /v1/conversations/{id}/messages` dùng chung với chat 1–1. Chỉ thành viên có membership `ended_at IS NULL` đọc và gửi được; người đã rời nhận `404`, kể cả khi gửi lại cùng `Idempotency-Key`, còn tin đã gửi vẫn trong lịch sử của đội. Gửi tin khóa membership `FOR SHARE`, nên thao tác rời đội chờ tin đang ghi xong.
+- **`GET /v1/notifications?unreadOnly&cursor&limit`.** Mới nhất trước. `unreadCount` là tổng chưa đọc của cả hộp. `target` cho app mở màn tương ứng: đơn → `APPLICATION`, yêu cầu chat mới → `CHAT_REQUEST`, yêu cầu được chấp nhận và tin nhắn → `CONVERSATION`, quyết định về cuộc thi → `RECRUITMENT_POST`. Thông báo vẫn hiện khi người nhận đã mất quyền vào đích.
+- **`PATCH /v1/notifications/{id}`** với `{"read": true}`. Gọi lại giữ `readAt` đầu tiên; thông báo của người khác trả `404`.
+
+```bash
+curl -H "Authorization: Bearer $ACCESS_TOKEN" 'http://localhost:4000/v1/notifications?unreadOnly=true'
+curl -X PATCH -H "Authorization: Bearer $ACCESS_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"read":true}' 'http://localhost:4000/v1/notifications/ce000000-0000-4000-8000-000000000001'
+```
+
+Ví dụ trên là thông báo đơn mới của Bình trong [dữ liệu demo](prisma/SEED.md). Test ghi dữ liệu dùng hồ sơ tạm và đội tạm trong [test/helpers](test/helpers/team.ts), không đổi dữ liệu seed.
 
 ## Schema, OpenAPI và kiểm thử
 
