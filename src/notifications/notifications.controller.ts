@@ -1,13 +1,13 @@
-import { Controller, Get, Inject, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Inject, Param, ParseUUIDPipe, Patch, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 
 import { ProfileRequiredGuard } from '../auth/profile-required.guard.js';
 import { SupabaseAuthGuard, type AuthenticatedRequest } from '../auth/supabase-auth.guard.js';
-import { ApiPageQuery, ApiProblems } from '../messaging/swagger.js';
-import { ListNotificationsQuery } from './dto.js';
-import type { NotificationPage } from './notification.mapper.js';
+import { ApiJsonBody, ApiPageQuery, ApiProblems, ApiUuidPath } from '../messaging/swagger.js';
+import { ListNotificationsQuery, MarkNotificationReadDto } from './dto.js';
+import type { Notification, NotificationPage } from './notification.mapper.js';
 import { NotificationsService } from './notifications.service.js';
-import { notificationPageSchema } from './swagger.js';
+import { markNotificationReadBody, notificationPageSchema, notificationSchema } from './swagger.js';
 
 @ApiTags('Notifications')
 @ApiBearerAuth('SupabaseBearer')
@@ -24,5 +24,19 @@ export class NotificationsController {
   @ApiProblems(400, 403, 422)
   list(@Req() request: AuthenticatedRequest, @Query() query: ListNotificationsQuery): Promise<NotificationPage> {
     return this.notifications.list(request.auth.userId, query);
+  }
+
+  @Patch(':notificationId')
+  @ApiOperation({ operationId: 'markNotificationRead', summary: 'Mark an inbox notification as read' })
+  @ApiUuidPath('notificationId')
+  @ApiJsonBody(markNotificationReadBody)
+  @ApiOkResponse({ description: 'Read notification. Repeating the request keeps the first readAt.', schema: notificationSchema })
+  @ApiProblems(400, 403, 404, 422)
+  markRead(
+    @Req() request: AuthenticatedRequest,
+    @Param('notificationId', ParseUUIDPipe) notificationId: string,
+    @Body() _body: MarkNotificationReadDto,
+  ): Promise<Notification> {
+    return this.notifications.markRead(request.auth.userId, notificationId.toLowerCase());
   }
 }

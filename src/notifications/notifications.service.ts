@@ -3,9 +3,10 @@ import { z } from 'zod';
 
 import { DatabaseService } from '../database.service.js';
 import { Prisma } from '../generated/prisma/client.js';
+import { ApiProblem } from '../http/api-problem.js';
 import { createCursorPage } from '../http/cursor-page.js';
 import type { ListNotificationsQuery } from './dto.js';
-import { notificationInclude, toNotification, type NotificationPage } from './notification.mapper.js';
+import { notificationInclude, toNotification, type Notification, type NotificationPage } from './notification.mapper.js';
 
 const positionSchema = z.object({ createdAt: z.iso.datetime(), id: z.uuid() });
 
@@ -31,5 +32,25 @@ export class NotificationsService {
       const result = page.finish(rows, (row) => ({ createdAt: row.createdAt.toISOString(), id: row.id }));
       return { items: result.items.map(toNotification), nextCursor: result.nextCursor, unreadCount };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  }
+
+  /**
+   * Chỉ người nhận được đánh dấu; gọi lại giữ mốc đọc đầu. `read_at` lấy giờ database và không sớm hơn
+   * `created_at`, nên CHECK `notification_read_after_created` đứng vững khi đồng hồ API lệch.
+   */
+  markRead(userId: string, notificationId: string): Promise<Notification> {
+    return this.database.$transaction(async (tx) => {
+      await tx.$executeRaw`
+        UPDATE notification SET read_at = GREATEST(now(), created_at)
+        WHERE notification_id = ${notificationId}::uuid AND recipient_id = ${userId}::uuid AND read_at IS NULL`;
+      const row = await tx.notification.findFirst({ where: { id: notificationId, recipientId: userId }, include: notificationInclude });
+      if (!row) {
+        throw new ApiProblem({
+          status: 404, code: 'NOT_FOUND', title: 'Notification not found',
+          detail: 'The notification does not exist or is not in your inbox.',
+        });
+      }
+      return toNotification(row);
+    });
   }
 }

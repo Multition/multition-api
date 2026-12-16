@@ -132,4 +132,104 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('notifications API', () => {
       expect(response.body.code).toBe('PROFILE_REQUIRED');
     });
   });
+
+  describe('mark as read', () => {
+    const mark = (userId: string, id: string, body: object = { read: true }) =>
+      api.as(userId).patch(`/v1/notifications/${id}`, body);
+
+    type Pair = [string, string];
+    type Inbox = { recipient: string; senders: Pair; requests: Pair; notifications: Pair };
+
+    /**
+     * Hồ sơ tạm nhận `count` (1 hoặc 2) thông báo CHAT_REQUEST_RECEIVED, theo thứ tự gửi (cũ trước).
+     * Kiểu trả về là cặp để destructuring gọn; với `count = 1` chỉ dùng phần tử đầu.
+     */
+    async function inbox(count: 1 | 2): Promise<Inbox> {
+      const ids = await createProfiles(api.database, count + 1, 'Notification inbox');
+      profiles.push(...ids);
+      const [recipient, ...senders] = ids as [string, ...string[]];
+      const requests: string[] = [];
+      const notifications: string[] = [];
+      for (const sender of senders) {
+        const sent = await api.as(sender).post('/v1/chat-requests', { recipientId: recipient, text: 'Xin chào' }, randomUUID());
+        expect(sent.status).toBe(201);
+        requests.push(sent.body.id);
+        const row = await api.database.notification.findFirstOrThrow({ where: { recipientId: recipient, chatRequestId: sent.body.id } });
+        notifications.push(row.id);
+      }
+      return { recipient, senders: senders as Pair, requests: requests as Pair, notifications: notifications as Pair };
+    }
+
+    it('marks once and keeps the first readAt', async () => {
+      const { recipient, notifications: [id] } = await inbox(1);
+      expect((await list(recipient)).body.unreadCount).toBe(1);
+      const first = await mark(recipient, id);
+      expect(first.status).toBe(200);
+      expect(first.body).toMatchObject({ id, type: 'CHAT_REQUEST_RECEIVED', readAt: expect.stringMatching(/Z$/) });
+      expect((await list(recipient, '?unreadOnly=true')).body).toMatchObject({ items: [], unreadCount: 0 });
+      const again = await mark(recipient, id);
+      expect(again.status).toBe(200);
+      expect(again.body.readAt).toBe(first.body.readAt);
+    });
+
+    it('accepts an uppercase id', async () => {
+      const { recipient, notifications: [id] } = await inbox(1);
+      const response = await mark(recipient, id.toUpperCase());
+      expect(response.status).toBe(200);
+      expect(response.body.id).toBe(id);
+    });
+
+    it('hides other inboxes', async () => {
+      const { recipient, senders: [sender], notifications: [id] } = await inbox(1);
+      const other = await mark(sender, id);
+      expect(other.status).toBe(404);
+      expect(other.body.code).toBe('NOT_FOUND');
+      expect((await mark(recipient, randomUUID())).status).toBe(404);
+      const malformed = await mark(recipient, 'not-a-uuid');
+      expect(malformed.status).toBe(400);
+      expect(malformed.body.code).toBe('INVALID_REQUEST');
+      expect((await list(recipient)).body.unreadCount).toBe(1);
+    });
+
+    it('validates the body', async () => {
+      const { recipient, notifications: [id] } = await inbox(1);
+      for (const body of [{ read: false }, {}, { read: 'true' }, { read: true, extra: 1 }]) {
+        const response = await mark(recipient, id, body);
+        expect(response.status, JSON.stringify(body)).toBe(422);
+        expect(response.body.code).toBe('VALIDATION_FAILED');
+      }
+    });
+
+    it('marks read after the target became inaccessible', async () => {
+      const { recipient, requests: [requestId], notifications: [id] } = await inbox(1);
+      const blocked = await api.as(recipient).post(`/v1/chat-requests/${requestId}/decision`, { decision: 'BLOCK' });
+      expect(blocked.status).toBe(200);
+      expect((await mark(recipient, id)).status).toBe(200);
+    });
+
+    it('never stores readAt before createdAt', async () => {
+      const { recipient, notifications: [id] } = await inbox(1);
+      await api.database.$executeRaw`UPDATE notification SET created_at = now() + interval '1 minute' WHERE notification_id = ${id}::uuid`;
+      const response = await mark(recipient, id);
+      expect(response.status).toBe(200);
+      expect(Date.parse(response.body.readAt)).toBeGreaterThanOrEqual(Date.parse(response.body.createdAt));
+    });
+
+    it('keeps paging unread items while marking them read', async () => {
+      const { recipient, notifications: [older, newer] } = await inbox(2);
+      const first = await list(recipient, '?unreadOnly=true&limit=1');
+      expect(first.body.items.map((item: Item) => item.id)).toEqual([newer]);
+      expect((await mark(recipient, newer)).status).toBe(200);
+      const second = await list(recipient, `?unreadOnly=true&limit=1&cursor=${first.body.nextCursor}`);
+      expect(second.status).toBe(200);
+      expect(second.body.items.map((item: Item) => item.id)).toEqual([older]);
+    });
+
+    it('records one readAt when two devices mark at once', async () => {
+      const { recipient, notifications: [id] } = await inbox(1);
+      const [a, b] = await Promise.all([mark(recipient, id), mark(recipient, id)]);
+      expect([a.status, b.status]).toEqual([200, 200]);
+      expect(a.body.readAt).toBe(b.body.readAt);
+    });
+  });
 });

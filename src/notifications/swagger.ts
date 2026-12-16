@@ -34,3 +34,11 @@ export const notificationPageSchema: SchemaObject = {
     unreadCount: { type: 'integer', minimum: 0, description: 'Total unread notifications across the caller\'s inbox.' },
   },
 };
+
+export const markNotificationReadBody = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['read'],
+  properties: { read: { type: 'boolean', const: true } },
+  example: { read: true },
+};

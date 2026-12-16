@@ -1,5 +1,5 @@
 import { Transform } from 'class-transformer';
-import { IsBoolean } from 'class-validator';
+import { Equals, IsBoolean } from 'class-validator';
 
 import { PageQuery } from '../messaging/dto.js';
 
@@ -10,4 +10,10 @@ export class ListNotificationsQuery extends PageQuery {
   @Transform(parseBoolean)
   @IsBoolean()
   unreadOnly: boolean = false;
+}
+
+/** `read` chỉ nhận đúng `true`: đánh dấu chưa đọc không thuộc MVP. */
+export class MarkNotificationReadDto {
+  @Equals(true)
+  read!: true;
 }
