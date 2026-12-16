@@ -1,10 +1,23 @@
-import { Controller, Get, Inject, Param, ParseUUIDPipe, Query, Req, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Inject,
+  Param,
+  ParseUUIDPipe,
+  Query,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
+  ApiConflictResponse,
   ApiDefaultResponse,
   ApiForbiddenResponse,
   ApiNotFoundResponse,
+  ApiNoContentResponse,
   ApiOkResponse,
   ApiOperation,
   ApiParam,
@@ -21,6 +34,7 @@ import { createApiValidationPipe } from '../http/api-validation.pipe.js';
 import { ApiPageQuery } from '../http/cursor-page.swagger.js';
 import { problemSchema } from '../http/problem.schema.js';
 import { managedRecruitmentPostPageSchema } from '../recruitment/recruitment-post.schema.js';
+import { TeamMembershipService } from './team-membership.service.js';
 import { ManagedPostsQueryDto, MyTeamsQueryDto } from './team-query.dto.js';
 import { myTeamPageSchema, teamDetailSchema } from './teams.schema.js';
 import { TeamsService } from './teams.service.js';
@@ -37,7 +51,10 @@ const invalidQuery = { description: 'Invalid query fields.', content: problemCon
 @UseGuards(SupabaseAuthGuard, ProfileRequiredGuard)
 @Controller('v1')
 export class TeamsController {
-  constructor(@Inject(TeamsService) private readonly teams: TeamsService) {}
+  constructor(
+    @Inject(TeamsService) private readonly teams: TeamsService,
+    @Inject(TeamMembershipService) private readonly memberships: TeamMembershipService,
+  ) {}
 
   @Get('me/teams')
   @ApiOperation({ operationId: 'listMyTeams', summary: "List the caller's current teams" })
@@ -82,5 +99,40 @@ export class TeamsController {
       metatype: ManagedPostsQueryDto,
     });
     return this.teams.listManagedPosts(request.auth.userId, teamId.toLowerCase(), input);
+  }
+
+  @Delete('teams/:teamId/members/:membershipId')
+  @HttpCode(204)
+  @ApiOperation({
+    operationId: 'removeTeamMembership',
+    summary: 'Leave a team or remove a regular member',
+    description:
+      'A regular member may end their own membership; the current captain may remove other members but cannot leave. Revoke team chat access and retain historical decisions and messages. A permitted replay returns 204 without affecting a later membership.',
+  })
+  @ApiParam({ name: 'teamId', schema: { type: 'string', format: 'uuid' } })
+  @ApiParam({ name: 'membershipId', schema: { type: 'string', format: 'uuid' } })
+  @ApiNoContentResponse({ description: 'This membership is inactive.' })
+  @ApiForbiddenResponse({
+    description: 'A completed profile and permission to remove this member are required.',
+    content: problemContent,
+  })
+  @ApiNotFoundResponse({
+    description: 'The membership is unavailable to the caller.',
+    content: problemContent,
+  })
+  @ApiConflictResponse({
+    description: 'The captain cannot leave the team.',
+    content: problemContent,
+  })
+  removeMembership(
+    @Req() request: AuthenticatedRequest,
+    @Param('teamId', ParseUUIDPipe) teamId: string,
+    @Param('membershipId', ParseUUIDPipe) membershipId: string,
+  ) {
+    return this.memberships.remove(
+      request.auth.userId,
+      teamId.toLowerCase(),
+      membershipId.toLowerCase(),
+    );
   }
 }

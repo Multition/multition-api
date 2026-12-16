@@ -227,7 +227,6 @@ quyền chia sẻ. Response không chứa khóa lưu trữ hoặc metadata tệp
 đọc và trạng thái đơn/bài. Chủ đơn có thể truy cập CV đã chia sẻ còn hiệu lực,
 còn trưởng đội chỉ được khi đơn đang chờ và bài còn tuyển.
 API upload, thay/gỡ CV, thay consent và cấp link R2 chưa được hiện thực ở đây.
-API rời đội chưa có.
 
 Để thử bằng dữ liệu demo, dùng Giang nộp đơn không CV vào bài
 `b1000000-0000-4000-8000-000000000003`; Hà là trưởng đội nhận đơn.
@@ -261,6 +260,29 @@ Membership mới cấp quyền đọc/gửi trong hội thoại đội hiện c�
 Đơn, membership, suất và thông báo được ghi nguyên tử. Giao dịch khóa cuộc thi
 trước rồi các đội/bài bị ảnh hưởng theo thứ tự ID; quyết định trong cùng cuộc thi
 được xử lý lần lượt để phối hợp với đăng tuyển, nộp đơn và admin.
+
+## API rời đội và loại thành viên
+
+`DELETE /v1/teams/{teamId}/members/{membershipId}` trả `204` không có body.
+Thành viên thường được kết thúc membership của chính mình; trưởng đội hiện tại
+được loại thành viên khác. Trưởng đội không thể tự rời (`CAPTAIN_CANNOT_LEAVE`).
+Thành viên thường thao tác trên người khác nhận `403`; membership không tồn tại,
+không thuộc đội trong đường dẫn hoặc ngoài quyền truy cập nhận `404`.
+
+Endpoint chỉ đặt `endedAt` trên đúng lượt tham gia, giữ nguyên đơn ACCEPTED,
+tin nhắn và thông báo đã ghi. Không cần `Idempotency-Key`: chủ membership hoặc
+trưởng đội hiện tại gửi lại cùng ID nhận `204`, giữ thời điểm kết thúc đầu tiên.
+Replay ID cũ không kết thúc một membership mới của cùng người.
+
+Sau khi hoàn tất, người đã rời không còn quyền đọc/gửi chat đội, kể cả gửi lại
+tin bằng key cũ. Transaction khóa đội trước rồi membership, phối hợp với khóa
+`FOR SHARE` của thao tác gửi tin hiện có. Thành viên hiện tại vẫn đọc được lịch sử.
+
+`confirmedMemberCount` giảm và hạn mức tuyển được tính lại theo đội hình hiện tại.
+`slotsFilled` vẫn đếm các lượt duyệt trong lịch sử, không giảm khi rời đội;
+bài đã FILLED không tự mở lại. Trưởng đội có thể đăng bài mới trong hạn mức.
+Người đã rời có thể nộp đơn trên bài khác và được nhận lại theo quy tắc hiện có,
+nhưng không nộp lại được trên bài đã có đơn trong lịch sử.
 
 ## API chat và thông báo
 
