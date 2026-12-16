@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Headers,
+  HttpCode,
   Inject,
   Param,
   ParseUUIDPipe,
@@ -31,13 +32,15 @@ import {
   ApiUuidPath,
 } from '../messaging/swagger.js';
 import {
+  applicationDecisionSchema,
   applicationPageSchema,
   applicationSchema,
   submitApplicationSchema,
 } from './application.schema.js';
 import { ApplicationSubmissionService } from './application-submission.service.js';
+import { ApplicationResolutionService } from './application-resolution.service.js';
 import { ApplicationsService } from './applications.service.js';
-import { ApplicationQueryDto, SubmitApplicationDto } from './dto.js';
+import { ApplicationDecisionDto, ApplicationQueryDto, SubmitApplicationDto } from './dto.js';
 
 @ApiTags('Applications')
 @ApiBearerAuth('SupabaseBearer')
@@ -48,6 +51,8 @@ export class ApplicationsController {
     @Inject(ApplicationsService) private readonly applications: ApplicationsService,
     @Inject(ApplicationSubmissionService)
     private readonly submissions: ApplicationSubmissionService,
+    @Inject(ApplicationResolutionService)
+    private readonly resolutions: ApplicationResolutionService,
   ) {}
 
   @Post('recruitment-posts/:postId/applications')
@@ -165,5 +170,54 @@ export class ApplicationsController {
     @Param('applicationId', ParseUUIDPipe) applicationId: string,
   ) {
     return this.applications.getApplication(request.auth.userId, applicationId.toLowerCase());
+  }
+
+  @Post('applications/:applicationId/withdraw')
+  @HttpCode(200)
+  @ApiOperation({
+    operationId: 'withdrawApplication',
+    summary: 'Withdraw a pending application',
+    description:
+      'Applicant only. A repeat returns the withdrawn application. Another terminal status returns APPLICATION_NOT_PENDING.',
+  })
+  @ApiUuidPath('applicationId')
+  @ApiOkResponse({ description: 'Withdrawn application.', schema: applicationSchema })
+  @ApiProblems(400, 403, 404, 409)
+  withdraw(
+    @Req() request: AuthenticatedRequest,
+    @Param('applicationId', ParseUUIDPipe) applicationId: string,
+  ) {
+    return this.resolutions.resolve(request.auth.userId, applicationId.toLowerCase(), 'WITHDRAW');
+  }
+
+  @Post('applications/:applicationId/decision')
+  @HttpCode(200)
+  @ApiOperation({
+    operationId: 'decideApplication',
+    summary: 'Accept or reject an application as the current captain',
+    description:
+      'Review a pending application on an open post. ACCEPT requires a VERIFIED competition and atomically creates membership, consumes one seat and closes affected applications. Replay the same decision without repeating effects.',
+  })
+  @ApiUuidPath('applicationId')
+  @ApiBody({ schema: applicationDecisionSchema })
+  @ApiOkResponse({
+    description: 'Application with the recorded decision.',
+    schema: applicationSchema,
+  })
+  @ApiProblems(400, 403, 404, 409, 422)
+  async decide(
+    @Req() request: AuthenticatedRequest,
+    @Param('applicationId', ParseUUIDPipe) applicationId: string,
+    @Body() body: unknown,
+  ) {
+    const input: ApplicationDecisionDto = await createApiValidationPipe().transform(body, {
+      type: 'body',
+      metatype: ApplicationDecisionDto,
+    });
+    return this.resolutions.resolve(
+      request.auth.userId,
+      applicationId.toLowerCase(),
+      input.decision,
+    );
   }
 }

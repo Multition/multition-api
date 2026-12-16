@@ -227,12 +227,40 @@ quyền chia sẻ. Response không chứa khóa lưu trữ hoặc metadata tệp
 đọc và trạng thái đơn/bài. Chủ đơn có thể truy cập CV đã chia sẻ còn hiệu lực,
 còn trưởng đội chỉ được khi đơn đang chờ và bài còn tuyển.
 API upload, thay/gỡ CV, thay consent và cấp link R2 chưa được hiện thực ở đây.
-API rút/xét đơn và rời đội cũng chưa có.
+API rời đội chưa có.
 
 Để thử bằng dữ liệu demo, dùng Giang nộp đơn không CV vào bài
 `b1000000-0000-4000-8000-000000000003`; Hà là trưởng đội nhận đơn.
 Các tài khoản demo cần được ánh xạ với phiên xác thực khi thử HTTP thủ công;
 xem [prisma/SEED.md](prisma/SEED.md).
+
+## API rút và xét đơn
+
+- `POST /v1/applications/{applicationId}/withdraw`: chỉ chủ đơn được rút.
+- `POST /v1/applications/{applicationId}/decision` với `{"decision":"ACCEPT"}`
+  hoặc `{"decision":"REJECT"}`: chỉ trưởng đội hiện tại được quyết định.
+
+Hai endpoint trả `200` với đơn hiện tại. Không cần `Idempotency-Key`: gửi lại
+cùng quyết định giữ kết quả và không lặp thông báo/membership; quyết định khác
+trạng thái cuối trả `409 APPLICATION_NOT_PENDING`. Người có quyền đọc nhưng
+không có quyền thao tác nhận `403`; tài khoản ngoài quyền đọc nhận `404`.
+
+Chỉ xử lý đơn `PENDING` trên bài còn mở, còn hạn. Rút và từ chối được phép khi
+cuộc thi đang chờ xác minh. ACCEPT yêu cầu `VERIFIED`, nếu không trả
+`COMPETITION_NOT_VERIFIED` mà không thay đổi đơn hoặc suất. Bài hết hạn được
+xử lý trước quyết định mới: đóng đơn với `POST_EXPIRED`, ghi thông báo cùng
+giao dịch và trả `APPLICATION_NOT_PENDING`; `resolvedAt` giữ đúng `closesAt`.
+
+ACCEPT kiểm tra membership đang hiệu lực, suất bài và tổng thành viên trước
+khi tạo membership và tăng `slotsFilled`. Bài đủ suất chuyển `FILLED`, các đơn
+còn chờ của bài đóng với `POST_FILLED`. Các đơn khác còn chờ của ứng viên trong
+cùng cuộc thi đóng với `ALREADY_IN_TEAM`; bài đã quá hạn được xử lý trước để
+giữ đúng lý do và thời điểm hết hạn. Lịch sử quyết định không bị ghi đè.
+
+Membership mới cấp quyền đọc/gửi trong hội thoại đội hiện có, không tạo thêm chat.
+Đơn, membership, suất và thông báo được ghi nguyên tử. Giao dịch khóa cuộc thi
+trước rồi các đội/bài bị ảnh hưởng theo thứ tự ID; quyết định trong cùng cuộc thi
+được xử lý lần lượt để phối hợp với đăng tuyển, nộp đơn và admin.
 
 ## API chat và thông báo
 

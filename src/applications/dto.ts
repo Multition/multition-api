@@ -27,3 +27,8 @@ export class ApplicationQueryDto {
   @IsEnum(ApplicationStatus)
   status?: ApplicationStatus;
 }
+
+export class ApplicationDecisionDto {
+  @IsEnum({ ACCEPT: 'ACCEPT', REJECT: 'REJECT' })
+  decision!: 'ACCEPT' | 'REJECT';
+}

@@ -1116,8 +1116,12 @@ describe.runIf(Boolean(databaseUrl))('application submission and tracking over H
     expect(response.body.paths['/v1/applications/{applicationId}'].get.operationId).toBe(
       'getApplication',
     );
-    expect(response.body.paths['/v1/applications/{applicationId}/decision']).toBeUndefined();
-    expect(response.body.paths['/v1/applications/{applicationId}/withdraw']).toBeUndefined();
+    expect(response.body.paths['/v1/applications/{applicationId}/decision'].post.operationId).toBe(
+      'decideApplication',
+    );
+    expect(response.body.paths['/v1/applications/{applicationId}/withdraw'].post.operationId).toBe(
+      'withdrawApplication',
+    );
     expect(
       response.body.paths['/v1/applications/{applicationId}/cv-download-link'],
     ).toBeUndefined();

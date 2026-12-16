@@ -73,3 +73,10 @@ export const applicationSchema: SchemaObject = {
 };
 
 export const applicationPageSchema: SchemaObject = pageOf(applicationSchema);
+
+export const applicationDecisionSchema: SchemaObject = {
+  type: 'object',
+  required: ['decision'],
+  additionalProperties: false,
+  properties: { decision: { type: 'string', enum: ['ACCEPT', 'REJECT'] } },
+};

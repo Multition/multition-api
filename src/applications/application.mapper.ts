@@ -27,7 +27,9 @@ export const applicationInclude = {
   },
 } satisfies Prisma.ApplicationInclude;
 
-type ApplicationRecord = Prisma.ApplicationGetPayload<{ include: typeof applicationInclude }>;
+export type ApplicationRecord = Prisma.ApplicationGetPayload<{
+  include: typeof applicationInclude;
+}>;
 
 export function toApplication(
   record: ApplicationRecord,
