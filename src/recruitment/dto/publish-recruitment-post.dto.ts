@@ -12,14 +12,13 @@ import {
   IsUUID,
   Matches,
   Max,
-  MaxLength,
   Min,
-  MinLength,
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
 
 import { Category } from '../../generated/prisma/enums.js';
+import { HasCodePointLength } from '../../http/code-point-length.js';
 import { WeeklyCommitmentDto } from './update-recruitment-post.dto.js';
 
 const trimString = ({ value }: { value: unknown }) =>
@@ -28,14 +27,12 @@ const trimString = ({ value }: { value: unknown }) =>
 class CompetitionProposalDto {
   @Transform(trimString)
   @IsString()
-  @MinLength(1)
-  @MaxLength(160)
+  @HasCodePointLength(1, 160)
   title!: string;
 
   @Transform(trimString)
   @IsString()
-  @MinLength(1)
-  @MaxLength(160)
+  @HasCodePointLength(1, 160)
   organizerName!: string;
 
   @IsEnum(Category)
@@ -43,8 +40,7 @@ class CompetitionProposalDto {
 
   @Transform(trimString)
   @IsString()
-  @MinLength(1)
-  @MaxLength(2048)
+  @HasCodePointLength(1, 2048)
   officialUrl!: string;
 }
 
@@ -61,8 +57,7 @@ class NewTeamDto {
 
   @Transform(trimString)
   @IsString()
-  @MinLength(1)
-  @MaxLength(100)
+  @HasCodePointLength(1, 100)
   name!: string;
 
   @IsInt()
@@ -75,8 +70,7 @@ class NewTeamDto {
 class RecruitmentPostInputDto {
   @Transform(trimString)
   @IsString()
-  @MinLength(1)
-  @MaxLength(80)
+  @HasCodePointLength(1, 80)
   role!: string;
 
   @IsInt()
@@ -85,8 +79,7 @@ class RecruitmentPostInputDto {
 
   @Transform(trimString)
   @IsString()
-  @MinLength(1)
-  @MaxLength(3000)
+  @HasCodePointLength(1, 3000)
   description!: string;
 
   @Transform(({ value }: { value: unknown }) =>
@@ -98,8 +91,7 @@ class RecruitmentPostInputDto {
   @ArrayMaxSize(12)
   @ArrayUnique()
   @IsString({ each: true })
-  @MinLength(1, { each: true })
-  @MaxLength(48, { each: true })
+  @HasCodePointLength(1, 48, { each: true })
   requiredSkills!: string[];
 
   @IsDefined()
@@ -111,7 +103,7 @@ class RecruitmentPostInputDto {
   @ValidateIf((_object, value: unknown) => value !== undefined && value !== null)
   @Transform(trimString)
   @IsString()
-  @MaxLength(300)
+  @HasCodePointLength(0, 300)
   goal?: string | null;
 
   @Transform(trimString)

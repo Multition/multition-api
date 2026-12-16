@@ -286,11 +286,21 @@ describe.runIf(Boolean(databaseUrl))('recruitment post management over HTTP', ()
     expect(emptyGoal.body.goal).toBe('');
   });
 
+  it('accepts a role and skill at their Unicode length limits', async () => {
+    const role = 'a'.repeat(78) + '❤️';
+    const requiredSkills = ['a'.repeat(46) + '❤️'];
+    const response = await write('edit').send({ role, requiredSkills }).expect(200);
+    expect(response.body).toMatchObject({ role, requiredSkills });
+  });
+
   it.each([
     {},
     { role: null },
     { role: '   ' },
     { role: 'x'.repeat(81) },
+    { role: 'a'.repeat(79) + '❤️' },
+    { requiredSkills: ['a'.repeat(47) + '❤️'] },
+    { goal: 'draft\0goal' },
     { slotsTotal: null },
     { slotsTotal: '2' },
     { slotsTotal: 0 },

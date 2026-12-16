@@ -11,14 +11,13 @@ import {
   IsString,
   Matches,
   Max,
-  MaxLength,
   Min,
-  MinLength,
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
 
 import { ParticipationMode } from '../../generated/prisma/enums.js';
+import { HasCodePointLength } from '../../http/code-point-length.js';
 
 const trimString = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
@@ -42,8 +41,7 @@ export class UpdateRecruitmentPostDto {
   @ValidateIf((_object, value: unknown) => value !== undefined)
   @Transform(trimString)
   @IsString()
-  @MinLength(1)
-  @MaxLength(80)
+  @HasCodePointLength(1, 80)
   role?: string;
 
   @ValidateIf((_object, value: unknown) => value !== undefined)
@@ -54,8 +52,7 @@ export class UpdateRecruitmentPostDto {
   @ValidateIf((_object, value: unknown) => value !== undefined)
   @Transform(trimString)
   @IsString()
-  @MinLength(1)
-  @MaxLength(3000)
+  @HasCodePointLength(1, 3000)
   description?: string;
 
   @ValidateIf((_object, value: unknown) => value !== undefined)
@@ -68,8 +65,7 @@ export class UpdateRecruitmentPostDto {
   @ArrayMaxSize(12)
   @ArrayUnique()
   @IsString({ each: true })
-  @MinLength(1, { each: true })
-  @MaxLength(48, { each: true })
+  @HasCodePointLength(1, 48, { each: true })
   requiredSkills?: string[];
 
   @ValidateIf((_object, value: unknown) => value !== undefined)
@@ -82,7 +78,7 @@ export class UpdateRecruitmentPostDto {
   @ValidateIf((_object, value: unknown) => value !== undefined && value !== null)
   @Transform(trimString)
   @IsString()
-  @MaxLength(300)
+  @HasCodePointLength(0, 300)
   goal?: string | null;
 
   @ValidateIf((_object, value: unknown) => value !== undefined)
