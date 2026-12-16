@@ -200,6 +200,40 @@ Swagger tại `/api-docs` mô tả đầy đủ payload và response quản lý 
 
 Các endpoint đọc phù hợp với màn **Đội & bài đăng của tôi** trên mobile. Mỗi lần đọc kiểm tra lại tư cách thành viên theo dữ liệu hiện tại.
 
+## API nộp và theo dõi đơn
+
+- `POST /v1/recruitment-posts/{postId}/applications`: nộp đơn với JSON object
+  gồm `message` và `cvId` tùy chọn; gửi `{}` nếu không có lời nhắn hoặc CV.
+  Cuộc thi đang chờ xác minh vẫn nhận đơn. Nộp đơn chưa chiếm suất hoặc tạo membership.
+- `GET /v1/me/applications`: các đơn của người gọi, gồm cả lịch sử.
+- `GET /v1/recruitment-posts/{postId}/applications`: các đơn đến, chỉ trưởng đội hiện tại.
+- `GET /v1/applications/{applicationId}`: chi tiết cho chủ đơn hoặc trưởng đội hiện tại;
+  tài khoản khác nhận `404`.
+
+Các endpoint yêu cầu access token và hồ sơ. Hai danh sách hỗ trợ `status`,
+`cursor`, `limit` (mặc định 20, tối đa 50), mới nhất trước rồi ID giảm dần.
+Đọc và lọc dùng trạng thái hiệu lực: đơn đang chờ trên bài quá hạn hiển thị
+`CLOSED` / `POST_EXPIRED`, với `resolvedAt` bằng hạn bài, không ghi DB khi đọc.
+
+Nộp đơn cần UUID `Idempotency-Key`: lần đầu trả `201` kèm `Location`;
+gửi lại cùng key và payload trả `200` với đơn hiện tại, không lặp thông báo.
+Mỗi người chỉ có một đơn cho mỗi bài trong toàn bộ lịch sử. Thứ tự lỗi nghiệp vụ
+là `APPLICATION_EXISTS` (kèm ID đơn), `ALREADY_IN_TEAM`, rồi `POST_NOT_OPEN`.
+Đơn và thông báo `APPLICATION_SUBMITTED` cho trưởng đội được ghi cùng giao dịch.
+
+`cvId` phải là CV hiện hành của người nộp; bỏ trường hoặc gửi `null` không cấp
+quyền chia sẻ. Response không chứa khóa lưu trữ hoặc metadata tệp riêng tư.
+`cvShared` phản ánh consent với tệp còn hiệu lực; `canDownloadCv` xét thêm người
+đọc và trạng thái đơn/bài. Chủ đơn có thể truy cập CV đã chia sẻ còn hiệu lực,
+còn trưởng đội chỉ được khi đơn đang chờ và bài còn tuyển.
+API upload, thay/gỡ CV, thay consent và cấp link R2 chưa được hiện thực ở đây.
+API rút/xét đơn và rời đội cũng chưa có.
+
+Để thử bằng dữ liệu demo, dùng Giang nộp đơn không CV vào bài
+`b1000000-0000-4000-8000-000000000003`; Hà là trưởng đội nhận đơn.
+Các tài khoản demo cần được ánh xạ với phiên xác thực khi thử HTTP thủ công;
+xem [prisma/SEED.md](prisma/SEED.md).
+
 ## API chat và thông báo
 
 - **Chat đội.** `GET /v1/conversations?kind=TEAM`, `GET /v1/conversations/{id}`, `GET`/`POST /v1/conversations/{id}/messages` dùng chung với chat 1–1. Chỉ thành viên có membership `ended_at IS NULL` đọc và gửi được; người đã rời nhận `404`, kể cả khi gửi lại cùng `Idempotency-Key`, còn tin đã gửi vẫn trong lịch sử của đội. Gửi tin khóa membership `FOR SHARE`, nên thao tác rời đội chờ tin đang ghi xong.

@@ -64,3 +64,5 @@ Với thao tác xác minh, chỉnh sửa và từ chối cuộc thi, Hoàng duy�
 Với thao tác gộp cuộc thi, Hoàng duyệt phạm vi xử lý đội phù hợp và đội xung đột theo contract của nhóm. OpenAI hỗ trợ soạn `CompetitionMergeService`, bổ sung action `MERGE` vào DTO/controller/Swagger, dùng chung cách ghi thông báo cho trưởng đội và hoàn thiện đường đăng bài khi đội chuyển cuộc thi trong lúc chờ khóa. Phần hiện thực giữ ID đội, bài, đơn, membership và hội thoại, sử dụng FK hiện có để cập nhật liên kết cuộc thi, không thay schema hoặc quy tắc contract MVP. Hoàng phụ trách review mã, hoàn thiện nghiệp vụ và quyết định bàn giao.
 
 Codex hỗ trợ tích hợp PR #23 và #24, dùng chung helper thông báo quyết định cuộc thi, kiểm tra thông báo từ API xét duyệt qua hộp thư của trưởng đội và sinh lại OpenAPI/types.
+
+OpenAI hỗ trợ soạn module `src/applications/`, đăng ký module, cập nhật tài liệu sử dụng và sinh lại đầy đủ OpenAPI/types. Phần hiện thực tái sử dụng idempotency, phân trang, xử lý hết hạn và notification writer hiện có; bổ sung kiểm tra CV hiện hành, quyền đọc riêng tư và khóa giao dịch để phối hợp với đăng/sửa/đóng bài và xét duyệt cuộc thi.
