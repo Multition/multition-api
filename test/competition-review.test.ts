@@ -427,7 +427,7 @@ describe.runIf(Boolean(databaseUrl))('administrative competition reads over HTTP
         (schema: { properties: { action: { enum: string[] } } }) =>
           schema.properties.action.enum[0],
       ),
-    ).toEqual(['VERIFY', 'UPDATE', 'REJECT']);
+    ).toEqual(['VERIFY', 'UPDATE', 'MERGE', 'REJECT']);
     expect(response.body.paths['/v1/recruitment-posts'].post.operationId).toBe(
       'publishRecruitmentPost',
     );

@@ -127,8 +127,8 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Verify, correct, or reject a competition
-         * @description Admin only. VERIFY corrects and verifies a pending record; UPDATE corrects a verified record; REJECT closes open recruitment and pending applications while preserving history. MERGE is not implemented yet.
+         * Verify, correct, merge, or reject a competition
+         * @description Admin only. VERIFY corrects and verifies a pending record; UPDATE corrects a verified record; MERGE moves eligible teams to a verified competition and closes conflicting recruitment only with explicit confirmation; REJECT closes open recruitment and pending applications. All decisions preserve history and are atomic.
          */
         patch: operations["resolveCompetitionReview"];
         trace?: never;
@@ -1372,6 +1372,16 @@ export interface operations {
                     };
                 } | {
                     /** @enum {string} */
+                    action: "MERGE";
+                    /** Format: uuid */
+                    canonicalCompetitionId: string;
+                    /**
+                     * @description Explicitly allow closure of recruiting posts for conflicting teams.
+                     * @default false
+                     */
+                    closeConflictingTeams?: boolean;
+                } | {
+                    /** @enum {string} */
                     action: "REJECT";
                     reason: string;
                 };
@@ -1543,7 +1553,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description The review is resolved or the source URL belongs to another competition. */
+            /** @description The review is resolved, the source URL belongs to another competition, or teams conflict with the merge destination. */
             409: {
                 headers: {
                     [name: string]: unknown;

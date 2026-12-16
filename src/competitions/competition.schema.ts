@@ -173,6 +173,20 @@ export const competitionReviewInputSchema: SchemaObject = {
     {
       type: 'object',
       additionalProperties: false,
+      required: ['action', 'canonicalCompetitionId'],
+      properties: {
+        action: { type: 'string', enum: ['MERGE'] },
+        canonicalCompetitionId: { type: 'string', format: 'uuid' },
+        closeConflictingTeams: {
+          type: 'boolean',
+          default: false,
+          description: 'Explicitly allow closure of recruiting posts for conflicting teams.',
+        },
+      },
+    },
+    {
+      type: 'object',
+      additionalProperties: false,
       required: ['action', 'reason'],
       properties: {
         action: { type: 'string', enum: ['REJECT'] },

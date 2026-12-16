@@ -15,6 +15,8 @@ import {
 
 type ManagedPost = components['schemas']['ManagedRecruitmentPost'];
 
+class TeamCompetitionChanged extends Error {}
+
 @Injectable()
 export class RecruitmentPostPublishingService {
   constructor(
@@ -22,7 +24,30 @@ export class RecruitmentPostPublishingService {
     @Inject(CompetitionProposalsService) private readonly proposals: CompetitionProposalsService,
   ) {}
 
-  publish(userId: string, key: unknown, input: PublishRecruitmentPostDto, requestHash: string) {
+  async publish(
+    userId: string,
+    key: unknown,
+    input: PublishRecruitmentPostDto,
+    requestHash: string,
+  ) {
+    try {
+      return await this.publishOnce(userId, key, input, requestHash);
+    } catch (error) {
+      if (!(error instanceof TeamCompetitionChanged)) {
+        throw error;
+      }
+      // A pending team can move once into a verified competition. Restart the entire transaction
+      // so the retry never holds a stale source lock while acquiring the destination lock.
+      return this.publishOnce(userId, key, input, requestHash);
+    }
+  }
+
+  private publishOnce(
+    userId: string,
+    key: unknown,
+    input: PublishRecruitmentPostDto,
+    requestHash: string,
+  ) {
     return this.idempotency.execute<ManagedPost>({
       userId,
       method: 'POST',
@@ -115,6 +140,9 @@ export class RecruitmentPostPublishingService {
     await tx.$queryRaw`SELECT competition_id FROM competition WHERE competition_id = ${reference.competitionId}::uuid FOR SHARE`;
     await tx.$queryRaw`SELECT team_id FROM team WHERE team_id = ${teamId}::uuid FOR UPDATE`;
     const team = await tx.team.findUniqueOrThrow({ where: { id: teamId } });
+    if (team.competitionId !== reference.competitionId) {
+      throw new TeamCompetitionChanged();
+    }
     const captain = await tx.teamMembership.findFirst({
       where: { teamId: team.id, userId, role: 'CAPTAIN', endedAt: null },
       select: { id: true },

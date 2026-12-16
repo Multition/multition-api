@@ -108,9 +108,9 @@ export class AdminCompetitionsController {
   @Patch(':competitionId')
   @ApiOperation({
     operationId: 'resolveCompetitionReview',
-    summary: 'Verify, correct, or reject a competition',
+    summary: 'Verify, correct, merge, or reject a competition',
     description:
-      'Admin only. VERIFY corrects and verifies a pending record; UPDATE corrects a verified record; REJECT closes open recruitment and pending applications while preserving history. MERGE is not implemented yet.',
+      'Admin only. VERIFY corrects and verifies a pending record; UPDATE corrects a verified record; MERGE moves eligible teams to a verified competition and closes conflicting recruitment only with explicit confirmation; REJECT closes open recruitment and pending applications. All decisions preserve history and are atomic.',
   })
   @ApiParam({ name: 'competitionId', schema: { type: 'string', format: 'uuid' } })
   @ApiBody({ schema: competitionReviewInputSchema })
@@ -120,7 +120,8 @@ export class AdminCompetitionsController {
   })
   @ApiNotFoundResponse({ description: 'The competition is unavailable.', content: problemContent })
   @ApiConflictResponse({
-    description: 'The review is resolved or the source URL belongs to another competition.',
+    description:
+      'The review is resolved, the source URL belongs to another competition, or teams conflict with the merge destination.',
     content: problemContent,
   })
   @ApiUnprocessableEntityResponse({
@@ -150,11 +151,35 @@ export class AdminCompetitionsController {
       if (input.reason === undefined) {
         errors.push({ field: 'reason', message: 'Supply a rejection reason.' });
       }
-      if (input.changes !== undefined) {
-        errors.push({ field: 'changes', message: 'Corrections are not accepted for REJECT.' });
-      }
     } else if (input.reason !== undefined) {
       errors.push({ field: 'reason', message: 'A reason is accepted only for REJECT.' });
+    }
+    if ((input.action === 'REJECT' || input.action === 'MERGE') && input.changes !== undefined) {
+      errors.push({
+        field: 'changes',
+        message: 'Corrections are accepted only for VERIFY or UPDATE.',
+      });
+    }
+    if (input.action === 'MERGE') {
+      if (input.canonicalCompetitionId === undefined) {
+        errors.push({
+          field: 'canonicalCompetitionId',
+          message: 'Select the destination competition.',
+        });
+      }
+    } else {
+      if (input.canonicalCompetitionId !== undefined) {
+        errors.push({
+          field: 'canonicalCompetitionId',
+          message: 'A destination is accepted only for MERGE.',
+        });
+      }
+      if (input.closeConflictingTeams !== undefined) {
+        errors.push({
+          field: 'closeConflictingTeams',
+          message: 'Closure confirmation is accepted only for MERGE.',
+        });
+      }
     }
     if (errors.length > 0) {
       throw new ApiProblem({

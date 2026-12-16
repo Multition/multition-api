@@ -8,6 +8,7 @@ import {
   IsObject,
   IsString,
   IsUrl,
+  IsUUID,
   Matches,
   Max,
   Min,
@@ -92,8 +93,8 @@ export class CompetitionCorrectionsDto {
 }
 
 export class CompetitionReviewDto {
-  @IsIn(['VERIFY', 'UPDATE', 'REJECT'])
-  action!: 'VERIFY' | 'UPDATE' | 'REJECT';
+  @IsIn(['VERIFY', 'UPDATE', 'MERGE', 'REJECT'])
+  action!: 'VERIFY' | 'UPDATE' | 'MERGE' | 'REJECT';
 
   @ValidateIf((_object, value: unknown) => value !== undefined)
   @IsObject()
@@ -106,4 +107,12 @@ export class CompetitionReviewDto {
   @IsString()
   @HasCodePointLength(1, 500)
   reason?: string;
+
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsUUID()
+  canonicalCompetitionId?: string;
+
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsBoolean()
+  closeConflictingTeams?: boolean;
 }

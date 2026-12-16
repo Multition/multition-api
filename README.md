@@ -71,7 +71,7 @@ Thử các endpoint tại `/api-docs`. Tham số và response của API đang ch
 - `GET /v1/admin/competitions/{competitionId}`: xem cuộc thi ở mọi trạng thái,
   gồm lý do từ chối, ID đích khi đã gộp và bài tuyển gần nhất còn liên kết.
 
-Hai endpoint yêu cầu hồ sơ hoàn tất và tài khoản có `sub` thuộc `ADMIN_USER_IDS`
+Các endpoint yêu cầu hồ sơ hoàn tất và tài khoản có `sub` thuộc `ADMIN_USER_IDS`
 của backend. Tài khoản thường nhận `403 FORBIDDEN`.
 `latestRecruitmentPost` tính trên mọi đội của cuộc thi, kể cả bài đã đóng;
 nếu chưa có bài thì trả `null`. Các thao tác đọc không cập nhật trạng thái dữ liệu.
@@ -87,6 +87,8 @@ curl -H "Authorization: Bearer $ADMIN_ACCESS_TOKEN" \
 
 - `VERIFY`: xác minh bản đang chờ, có thể kèm `changes` để sửa thông tin cùng lúc.
 - `UPDATE`: sửa cuộc thi đã xác minh; bắt buộc có `changes`.
+- `MERGE`: gộp bản đang chờ vào `canonicalCompetitionId` đã xác minh, giữ nguyên
+  ID đội, bài, đơn, membership và hội thoại. Thông tin cuộc thi trên bài/đơn đọc theo đội ở đích.
 - `REJECT`: từ chối bản đang chờ, bắt buộc có `reason`. Bài còn mở và đơn đang chờ
   đóng với `COMPETITION_REJECTED`; giữ nguyên đội, membership và hội thoại.
 
@@ -96,12 +98,20 @@ bằng `null`. URL nguồn phải là HTTPS và không trùng URL chuẩn hóa c
 
 Các thay đổi cuộc thi, bài, đơn và thông báo ghi trong cùng transaction.
 Bài đã hết hạn được xử lý trước, giữ lý do `POST_EXPIRED` và thời điểm kết thúc đơn
-bằng `closesAt`. Trưởng đội nhận thông báo xác minh/từ chối trỏ tới bài gần nhất
+bằng `closesAt`. Trưởng đội nhận thông báo xác minh/gộp/từ chối trỏ tới bài gần nhất
 của đội; ứng viên nhận thông báo cho các đơn bị đóng.
 
 Gửi lại quyết định khớp trạng thái và kết quả đang lưu trả `200`, không ghi lặp
 hiệu ứng. Quyết định mâu thuẫn trả `409 COMPETITION_REVIEW_RESOLVED`; muốn sửa
 cuộc thi đã xác minh phải dùng `UPDATE`. PATCH không yêu cầu `Idempotency-Key`.
+
+Khi gộp, nếu trưởng đội đã có membership đang hiệu lực ở đích hoặc quy mô đội
+không phù hợp, mặc định trả `409 COMPETITION_MERGE_CONFLICT` và chưa ghi thay đổi.
+Admin có thể gửi lại với `closeConflictingTeams: true`: đội phù hợp được chuyển;
+đội xung đột ở lại nguồn, đóng bài/đơn còn chờ với `COMPETITION_MERGE_CONFLICT`.
+Nguồn chuyển thành `MERGED` và lưu ID đích. Các đơn bị ảnh hưởng bởi membership
+ở đích đóng với `ALREADY_IN_TEAM`; đơn đã kết thúc giữ nguyên kết quả.
+Gửi lại cùng đích không chuyển đội hoặc ghi thông báo lần nữa.
 
 ```bash
 curl -X PATCH -H "Authorization: Bearer $ADMIN_ACCESS_TOKEN" \
@@ -110,8 +120,7 @@ curl -X PATCH -H "Authorization: Bearer $ADMIN_ACCESS_TOKEN" \
   'http://localhost:4000/v1/admin/competitions/c1000000-0000-4000-8000-000000000005'
 ```
 
-Các ví dụ ghi thay đổi dữ liệu; chỉ thử trên DB local/test. Action `MERGE` chưa
-được hiện thực.
+Các ví dụ ghi thay đổi dữ liệu; chỉ thử trên DB local/test.
 
 ## API đọc bài tuyển
 

@@ -612,7 +612,7 @@ describe.runIf(Boolean(databaseUrl))('competition moderation over HTTP', () => {
   it.each([
     {},
     { action: 'OTHER' },
-    { action: 'MERGE', canonicalCompetitionId: verifiedId },
+    { action: 'MERGE' },
     { action: 'UPDATE' },
     { action: 'UPDATE', changes: null },
     { action: 'VERIFY', changes: {} },

@@ -5,9 +5,10 @@ import { DatabaseService } from '../database.service.js';
 import { Prisma, type Competition } from '../generated/prisma/client.js';
 import { ApiProblem } from '../http/api-problem.js';
 import { normalizeOfficialUrl } from '../lib/competition-url.js';
-import { recordNotifications } from '../notifications/record-notifications.js';
 import { closePendingApplications, expirePost } from '../recruitment/recruitment-post-lifecycle.js';
 import { CompetitionReviewService } from './competition-review.service.js';
+import { CompetitionMergeService } from './competition-merge.service.js';
+import { notifyCompetitionCaptains } from './competition-notifications.js';
 import type {
   CompetitionCorrectionsDto,
   CompetitionReviewDto,
@@ -79,6 +80,8 @@ function isReplay(
       return record.verificationStatus === 'VERIFIED' && matchesCorrections(record, corrections);
     case 'REJECT':
       return record.verificationStatus === 'REJECTED' && record.reviewReason === input.reason;
+    case 'MERGE':
+      return false;
   }
 }
 
@@ -87,6 +90,7 @@ export class CompetitionModerationService {
   constructor(
     @Inject(DatabaseService) private readonly database: DatabaseService,
     @Inject(CompetitionReviewService) private readonly reviews: CompetitionReviewService,
+    @Inject(CompetitionMergeService) private readonly merging: CompetitionMergeService,
   ) {}
 
   resolve(
@@ -94,6 +98,14 @@ export class CompetitionModerationService {
     competitionId: string,
     input: CompetitionReviewDto,
   ): Promise<components['schemas']['CompetitionReview']> {
+    if (input.action === 'MERGE') {
+      return this.merging.merge(
+        actorId,
+        competitionId,
+        input.canonicalCompetitionId!,
+        input.closeConflictingTeams ?? false,
+      );
+    }
     const corrections = prepareCorrections(input.changes);
     return this.database.$transaction(
       async (tx) => {
@@ -129,7 +141,7 @@ export class CompetitionModerationService {
         }
         // Publication shares the competition lock before locking a team. Lock all affected teams
         // before taking post locks, in the same order as recruitment management.
-        await tx.$queryRaw`
+        const teams = await tx.$queryRaw<{ team_id: string }[]>`
           SELECT team_id FROM team WHERE competition_id = ${record.id}::uuid
           ORDER BY team_id FOR UPDATE
         `;
@@ -175,7 +187,12 @@ export class CompetitionModerationService {
           });
         }
         if (input.action !== 'UPDATE') {
-          await this.notifyCaptains(tx, record.id, actorId, input.action);
+          await notifyCompetitionCaptains(
+            tx,
+            teams.map(({ team_id }) => team_id),
+            actorId,
+            input.action === 'VERIFY' ? 'COMPETITION_VERIFIED' : 'COMPETITION_REJECTED',
+          );
         }
         return this.reviews.getCompetitionReview(record.id, tx);
       },
@@ -238,32 +255,5 @@ export class CompetitionModerationService {
         });
       }
     }
-  }
-
-  private async notifyCaptains(
-    tx: Prisma.TransactionClient,
-    competitionId: string,
-    actorId: string,
-    action: 'VERIFY' | 'REJECT',
-  ) {
-    const captains = await tx.$queryRaw<{ recipientId: string; recruitmentPostId: string }[]>`
-      SELECT m.user_id AS "recipientId", latest.post_id AS "recruitmentPostId"
-      FROM team t
-      JOIN team_membership m ON m.team_id = t.team_id AND m.role = 'CAPTAIN' AND m.ended_at IS NULL
-      JOIN LATERAL (
-        SELECT post_id FROM recruitment_post WHERE team_id = t.team_id
-        ORDER BY created_at DESC, post_id DESC LIMIT 1
-      ) latest ON true
-      WHERE t.competition_id = ${competitionId}::uuid
-    `;
-    const notificationType = action === 'VERIFY' ? 'COMPETITION_VERIFIED' : 'COMPETITION_REJECTED';
-    await recordNotifications(
-      tx,
-      captains.map((captain) => ({
-        ...captain,
-        actorId,
-        type: notificationType,
-      })),
-    );
   }
 }
