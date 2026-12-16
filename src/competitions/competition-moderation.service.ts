@@ -8,7 +8,7 @@ import { normalizeOfficialUrl } from '../lib/competition-url.js';
 import { closePendingApplications, expirePost } from '../recruitment/recruitment-post-lifecycle.js';
 import { CompetitionReviewService } from './competition-review.service.js';
 import { CompetitionMergeService } from './competition-merge.service.js';
-import { notifyCompetitionCaptains } from './competition-notifications.js';
+import { recordCompetitionDecisionNotifications } from '../notifications/record-competition-decision.js';
 import type {
   CompetitionCorrectionsDto,
   CompetitionReviewDto,
@@ -187,12 +187,11 @@ export class CompetitionModerationService {
           });
         }
         if (input.action !== 'UPDATE') {
-          await notifyCompetitionCaptains(
-            tx,
-            teams.map(({ team_id }) => team_id),
+          await recordCompetitionDecisionNotifications(tx, {
+            teamIds: teams.map(({ team_id }) => team_id),
             actorId,
-            input.action === 'VERIFY' ? 'COMPETITION_VERIFIED' : 'COMPETITION_REJECTED',
-          );
+            type: input.action === 'VERIFY' ? 'COMPETITION_VERIFIED' : 'COMPETITION_REJECTED',
+          });
         }
         return this.reviews.getCompetitionReview(record.id, tx);
       },

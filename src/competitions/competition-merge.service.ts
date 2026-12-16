@@ -5,7 +5,7 @@ import { DatabaseService } from '../database.service.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { ApiProblem } from '../http/api-problem.js';
 import { closePendingApplications, expirePost } from '../recruitment/recruitment-post-lifecycle.js';
-import { notifyCompetitionCaptains } from './competition-notifications.js';
+import { recordCompetitionDecisionNotifications } from '../notifications/record-competition-decision.js';
 import { CompetitionReviewService } from './competition-review.service.js';
 
 @Injectable()
@@ -224,12 +224,11 @@ export class CompetitionMergeService {
             updatedAt: now,
           },
         });
-        await notifyCompetitionCaptains(
-          tx,
-          sourceTeams.map(({ id }) => id),
+        await recordCompetitionDecisionNotifications(tx, {
+          teamIds: sourceTeams.map(({ id }) => id),
           actorId,
-          'COMPETITION_MERGED',
-        );
+          type: 'COMPETITION_MERGED',
+        });
         return this.reviews.getCompetitionReview(source.id, tx);
       },
       { isolationLevel: 'ReadCommitted' },

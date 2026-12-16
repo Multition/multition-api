@@ -331,6 +331,14 @@ describe.runIf(Boolean(databaseUrl))('competition moderation over HTTP', () => {
       { recipientId: ID.users.binh, actorId: ID.users.ngoc, recruitmentPostId: postIds[1] },
       { recipientId: ID.users.ha, actorId: ID.users.ngoc, recruitmentPostId: postIds[3] },
     ]);
+    const inbox = await get('/v1/notifications?unreadOnly=true', 'captain').expect(200);
+    expect(inbox.body.items).toContainEqual(expect.objectContaining({
+      id: notifications[0]!.id,
+      type: 'COMPETITION_VERIFIED',
+      target: { kind: 'RECRUITMENT_POST', id: postIds[1] },
+      readAt: null,
+    }));
+    expect(inbox.body.items).not.toContainEqual(expect.objectContaining({ id: notifications[1]!.id }));
     expect((await snapshot()).memberships).toEqual(before.memberships);
     expect((await snapshot()).teamConversations).toEqual(before.teamConversations);
     expect(

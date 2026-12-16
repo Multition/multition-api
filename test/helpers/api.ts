@@ -69,6 +69,10 @@ export async function startApi({ seedDemo = false } = {}) {
         if (key) call.set('Idempotency-Key', key);
         return body === undefined ? call : call.send(body);
       },
+      async patch(path: string, body?: object) {
+        const call = request(server).patch(path).set('Authorization', await auth());
+        return body === undefined ? call : call.send(body);
+      },
     };
   }
 
