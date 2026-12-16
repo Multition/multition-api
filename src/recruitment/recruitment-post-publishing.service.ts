@@ -99,9 +99,11 @@ export class RecruitmentPostPublishingService {
     teamId: string,
     replay = false,
   ) {
-    await tx.$queryRaw`SELECT team_id FROM team WHERE team_id = ${teamId}::uuid FOR UPDATE`;
-    const team = await tx.team.findUnique({ where: { id: teamId } });
-    if (!team) {
+    const reference = await tx.team.findUnique({
+      where: { id: teamId },
+      select: { competitionId: true },
+    });
+    if (!reference) {
       throw new ApiProblem({
         status: 404,
         code: 'NOT_FOUND',
@@ -109,6 +111,10 @@ export class RecruitmentPostPublishingService {
         detail: 'The requested team is unavailable.',
       });
     }
+    // Take the competition before the team, matching administrative moderation.
+    await tx.$queryRaw`SELECT competition_id FROM competition WHERE competition_id = ${reference.competitionId}::uuid FOR SHARE`;
+    await tx.$queryRaw`SELECT team_id FROM team WHERE team_id = ${teamId}::uuid FOR UPDATE`;
+    const team = await tx.team.findUniqueOrThrow({ where: { id: teamId } });
     const captain = await tx.teamMembership.findFirst({
       where: { teamId: team.id, userId, role: 'CAPTAIN', endedAt: null },
       select: { id: true },
@@ -121,7 +127,6 @@ export class RecruitmentPostPublishingService {
         detail: 'Only the current team captain can publish for this team.',
       });
     }
-    await tx.$queryRaw`SELECT competition_id FROM competition WHERE competition_id = ${team.competitionId}::uuid FOR SHARE`;
     const competition = await tx.competition.findUniqueOrThrow({
       where: { id: team.competitionId },
     });

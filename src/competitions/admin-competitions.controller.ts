@@ -1,9 +1,11 @@
 import {
+  Body,
   Controller,
   Get,
   Inject,
   Param,
   ParseUUIDPipe,
+  Patch,
   Query,
   Req,
   UseGuards,
@@ -11,6 +13,8 @@ import {
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
+  ApiBody,
+  ApiConflictResponse,
   ApiDefaultResponse,
   ApiForbiddenResponse,
   ApiNotFoundResponse,
@@ -25,12 +29,19 @@ import {
 import { ProfileRequiredGuard } from '../auth/profile-required.guard.js';
 import { SupabaseAuthGuard, type AuthenticatedRequest } from '../auth/supabase-auth.guard.js';
 import { createApiValidationPipe } from '../http/api-validation.pipe.js';
+import { ApiProblem } from '../http/api-problem.js';
 import { ApiPageQuery } from '../http/cursor-page.swagger.js';
 import { problemSchema } from '../http/problem.schema.js';
 import { CompetitionAdminGuard } from './competition-admin.guard.js';
+import { CompetitionModerationService } from './competition-moderation.service.js';
 import { CompetitionReviewService } from './competition-review.service.js';
-import { competitionReviewPageSchema, competitionReviewSchema } from './competition.schema.js';
+import {
+  competitionReviewInputSchema,
+  competitionReviewPageSchema,
+  competitionReviewSchema,
+} from './competition.schema.js';
 import { CompetitionReviewQueryDto } from './dto/competition-review-query.dto.js';
+import { CompetitionReviewDto } from './dto/competition-review.dto.js';
 
 const problemContent = { 'application/problem+json': { schema: problemSchema } };
 
@@ -55,6 +66,7 @@ const problemContent = { 'application/problem+json': { schema: problemSchema } }
 export class AdminCompetitionsController {
   constructor(
     @Inject(CompetitionReviewService) private readonly reviews: CompetitionReviewService,
+    @Inject(CompetitionModerationService) private readonly moderation: CompetitionModerationService,
   ) {}
 
   @Get()
@@ -91,5 +103,68 @@ export class AdminCompetitionsController {
   @ApiNotFoundResponse({ description: 'The competition is unavailable.', content: problemContent })
   getCompetitionReview(@Param('competitionId', ParseUUIDPipe) competitionId: string) {
     return this.reviews.getCompetitionReview(competitionId);
+  }
+
+  @Patch(':competitionId')
+  @ApiOperation({
+    operationId: 'resolveCompetitionReview',
+    summary: 'Verify, correct, or reject a competition',
+    description:
+      'Admin only. VERIFY corrects and verifies a pending record; UPDATE corrects a verified record; REJECT closes open recruitment and pending applications while preserving history. MERGE is not implemented yet.',
+  })
+  @ApiParam({ name: 'competitionId', schema: { type: 'string', format: 'uuid' } })
+  @ApiBody({ schema: competitionReviewInputSchema })
+  @ApiOkResponse({
+    description: 'Updated source record and its current review state.',
+    schema: competitionReviewSchema,
+  })
+  @ApiNotFoundResponse({ description: 'The competition is unavailable.', content: problemContent })
+  @ApiConflictResponse({
+    description: 'The review is resolved or the source URL belongs to another competition.',
+    content: problemContent,
+  })
+  @ApiUnprocessableEntityResponse({
+    description: 'Invalid review fields or incompatible team size limits.',
+    content: problemContent,
+  })
+  async resolveCompetitionReview(
+    @Req() request: AuthenticatedRequest,
+    @Param('competitionId', ParseUUIDPipe) competitionId: string,
+    @Body() body: unknown,
+  ) {
+    const input: CompetitionReviewDto = await createApiValidationPipe().transform(body, {
+      type: 'body',
+      metatype: CompetitionReviewDto,
+    });
+    const errors = [];
+    if (input.action === 'UPDATE' && input.changes === undefined) {
+      errors.push({ field: 'changes', message: 'Supply corrections for UPDATE.' });
+    }
+    if (
+      input.changes !== undefined &&
+      !Object.values(input.changes).some((value) => value !== undefined)
+    ) {
+      errors.push({ field: 'changes', message: 'Supply at least one correction.' });
+    }
+    if (input.action === 'REJECT') {
+      if (input.reason === undefined) {
+        errors.push({ field: 'reason', message: 'Supply a rejection reason.' });
+      }
+      if (input.changes !== undefined) {
+        errors.push({ field: 'changes', message: 'Corrections are not accepted for REJECT.' });
+      }
+    } else if (input.reason !== undefined) {
+      errors.push({ field: 'reason', message: 'A reason is accepted only for REJECT.' });
+    }
+    if (errors.length > 0) {
+      throw new ApiProblem({
+        status: 422,
+        code: 'VALIDATION_FAILED',
+        title: 'Validation failed',
+        detail: 'Check the supplied fields.',
+        errors,
+      });
+    }
+    return this.moderation.resolve(request.auth.userId, competitionId, input);
   }
 }

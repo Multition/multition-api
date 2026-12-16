@@ -64,7 +64,7 @@ Thử các endpoint tại `/api-docs`. Tham số và response của API đang ch
 được mô tả trong Swagger; quy tắc nghiệp vụ nằm trong
 [hợp đồng API MVP](openapi/MVP-CONTRACT.md).
 
-## API đọc đề xuất dành cho admin
+## API đề xuất và xác minh dành cho admin
 
 - `GET /v1/admin/competitions`: danh sách cuộc thi `PENDING_VERIFICATION`,
   sắp theo thời điểm tạo rồi ID tăng dần; hỗ trợ `cursor` và `limit` (mặc định 20, tối đa 50).
@@ -83,7 +83,35 @@ curl -H "Authorization: Bearer $ADMIN_ACCESS_TOKEN" \
   'http://localhost:4000/v1/admin/competitions/c1000000-0000-4000-8000-000000000005'
 ```
 
-API xét duyệt `PATCH` chưa được hiện thực.
+`PATCH /v1/admin/competitions/{competitionId}` hỗ trợ:
+
+- `VERIFY`: xác minh bản đang chờ, có thể kèm `changes` để sửa thông tin cùng lúc.
+- `UPDATE`: sửa cuộc thi đã xác minh; bắt buộc có `changes`.
+- `REJECT`: từ chối bản đang chờ, bắt buộc có `reason`. Bài còn mở và đơn đang chờ
+  đóng với `COMPETITION_REJECTED`; giữ nguyên đội, membership và hội thoại.
+
+Trường trong `changes` bị lược bỏ được giữ nguyên; các trường nullable có thể xóa
+bằng `null`. URL nguồn phải là HTTPS và không trùng URL chuẩn hóa của một cuộc thi
+đang chờ hoặc đã xác minh khác. Giới hạn quy mô phải phù hợp với các đội hiện có.
+
+Các thay đổi cuộc thi, bài, đơn và thông báo ghi trong cùng transaction.
+Bài đã hết hạn được xử lý trước, giữ lý do `POST_EXPIRED` và thời điểm kết thúc đơn
+bằng `closesAt`. Trưởng đội nhận thông báo xác minh/từ chối trỏ tới bài gần nhất
+của đội; ứng viên nhận thông báo cho các đơn bị đóng.
+
+Gửi lại quyết định khớp trạng thái và kết quả đang lưu trả `200`, không ghi lặp
+hiệu ứng. Quyết định mâu thuẫn trả `409 COMPETITION_REVIEW_RESOLVED`; muốn sửa
+cuộc thi đã xác minh phải dùng `UPDATE`. PATCH không yêu cầu `Idempotency-Key`.
+
+```bash
+curl -X PATCH -H "Authorization: Bearer $ADMIN_ACCESS_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"action":"VERIFY","changes":{"title":"Ý tưởng Xanh 2027"}}' \
+  'http://localhost:4000/v1/admin/competitions/c1000000-0000-4000-8000-000000000005'
+```
+
+Các ví dụ ghi thay đổi dữ liệu; chỉ thử trên DB local/test. Action `MERGE` chưa
+được hiện thực.
 
 ## API đọc bài tuyển
 

@@ -79,8 +79,11 @@ export class CompetitionReviewService {
     };
   }
 
-  async getCompetitionReview(id: string): Promise<CompetitionReview> {
-    const record = await this.database.competition.findUnique({ where: { id } });
+  async getCompetitionReview(
+    id: string,
+    database: Prisma.TransactionClient = this.database,
+  ): Promise<CompetitionReview> {
+    const record = await database.competition.findUnique({ where: { id } });
     if (!record) {
       throw new ApiProblem({
         status: 404,
@@ -89,17 +92,20 @@ export class CompetitionReviewService {
         detail: 'The requested competition is unavailable.',
       });
     }
-    const latestPosts = await this.getLatestPosts([record.id]);
+    const latestPosts = await this.getLatestPosts([record.id], database);
     return toReview(record, latestPosts.get(record.id));
   }
 
-  private async getLatestPosts(competitionIds: string[]): Promise<Map<string, LatestPost>> {
+  private async getLatestPosts(
+    competitionIds: string[],
+    database: Prisma.TransactionClient = this.database,
+  ): Promise<Map<string, LatestPost>> {
     if (competitionIds.length === 0) {
       return new Map();
     }
     // Select one post across all teams per competition, including closed posts.
     // ID breaks ties when two posts share the same publication timestamp.
-    const posts = await this.database.$queryRaw<LatestPost[]>(Prisma.sql`
+    const posts = await database.$queryRaw<LatestPost[]>(Prisma.sql`
       SELECT DISTINCT ON (t.competition_id)
              t.competition_id AS "competitionId", p.post_id AS id, p.role,
              t.team_id AS "teamId", t.name AS "teamName"

@@ -124,3 +124,60 @@ export const competitionReviewPageSchema: SchemaObject = {
     nextCursor: { type: ['string', 'null'] },
   },
 };
+
+const competitionCorrectionsSchema: SchemaObject = {
+  type: 'object',
+  additionalProperties: false,
+  minProperties: 1,
+  properties: {
+    title: summarySchema.properties.title,
+    organizerName: summarySchema.properties.organizerName,
+    category: summarySchema.properties.category,
+    officialUrl: { type: 'string', format: 'uri', pattern: '^https://', maxLength: 2048 },
+    description: { type: 'string', maxLength: 3000 },
+    coverImageUrl: {
+      type: ['string', 'null'],
+      format: 'uri',
+      pattern: '^https://',
+      maxLength: 2048,
+    },
+    locationLabel: { type: ['string', 'null'], minLength: 1, maxLength: 120 },
+    mode: summarySchema.properties.mode,
+    registrationDeadlineAt: summarySchema.properties.registrationDeadlineAt,
+    minTeamSize: { type: ['integer', 'null'], minimum: 1, maximum: 32767 },
+    maxTeamSize: { type: ['integer', 'null'], minimum: 1, maximum: 32767 },
+    featured: { type: 'boolean' },
+  },
+};
+
+export const competitionReviewInputSchema: SchemaObject = {
+  oneOf: [
+    {
+      type: 'object',
+      additionalProperties: false,
+      required: ['action'],
+      properties: {
+        action: { type: 'string', enum: ['VERIFY'] },
+        changes: competitionCorrectionsSchema,
+      },
+    },
+    {
+      type: 'object',
+      additionalProperties: false,
+      required: ['action', 'changes'],
+      properties: {
+        action: { type: 'string', enum: ['UPDATE'] },
+        changes: competitionCorrectionsSchema,
+      },
+    },
+    {
+      type: 'object',
+      additionalProperties: false,
+      required: ['action', 'reason'],
+      properties: {
+        action: { type: 'string', enum: ['REJECT'] },
+        reason: { type: 'string', minLength: 1, maxLength: 500 },
+      },
+    },
+  ],
+};

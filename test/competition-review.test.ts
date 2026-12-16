@@ -400,7 +400,7 @@ describe.runIf(Boolean(databaseUrl))('administrative competition reads over HTTP
     expect(missing.body.code).toBe('NOT_FOUND');
   });
 
-  it('documents only the implemented administrative reads alongside the existing APIs', async () => {
+  it('documents administrative reads and the supported review actions alongside the existing APIs', async () => {
     const response = await get('/api-docs-json').expect(200);
     const list = response.body.paths[listPath].get;
     const detail = response.body.paths[`${listPath}/{competitionId}`].get;
@@ -420,7 +420,14 @@ describe.runIf(Boolean(databaseUrl))('administrative competition reads over HTTP
     expect(list.security).toEqual([{ SupabaseBearer: [] }]);
     expect(list.responses['403'].content['application/problem+json']).toBeDefined();
     expect(detail.responses['404'].content['application/problem+json']).toBeDefined();
-    expect(response.body.paths[`${listPath}/{competitionId}`].patch).toBeUndefined();
+    const review = response.body.paths[`${listPath}/{competitionId}`].patch;
+    expect(review.operationId).toBe('resolveCompetitionReview');
+    expect(
+      review.requestBody.content['application/json'].schema.oneOf.map(
+        (schema: { properties: { action: { enum: string[] } } }) =>
+          schema.properties.action.enum[0],
+      ),
+    ).toEqual(['VERIFY', 'UPDATE', 'REJECT']);
     expect(response.body.paths['/v1/recruitment-posts'].post.operationId).toBe(
       'publishRecruitmentPost',
     );
