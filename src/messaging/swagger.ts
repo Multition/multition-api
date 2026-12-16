@@ -6,6 +6,8 @@ import type { ApiResponseOptions, SchemaObject } from '@nestjs/swagger';
 import { problemSchema } from '../http/problem.schema.js';
 import { chatRequestStatuses, conversationKinds } from './dto.js';
 
+export { ApiPageQuery } from '../http/cursor-page.swagger.js';
+
 const problemDescriptions: Record<number, string> = {
   400: 'Malformed request, path ID, cursor or missing Idempotency-Key.',
   401: 'A valid Supabase access token is required.',
@@ -51,16 +53,6 @@ export function ApiCreatedOrReplayed(
  */
 export function ApiUuidPath(name: string) {
   return ApiParam({ name, required: true, schema: { type: 'string', format: 'uuid' } });
-}
-
-export function ApiPageQuery() {
-  return applyDecorators(
-    ApiQuery({
-      name: 'cursor', required: false, schema: { type: 'string', minLength: 1, maxLength: 2048 },
-      description: 'Opaque nextCursor from a previous page of the same query.',
-    }),
-    ApiQuery({ name: 'limit', required: false, schema: { type: 'integer', minimum: 1, maximum: 50, default: 20 } }),
-  );
 }
 
 export function ApiEnumQuery(name: string, values: readonly string[], defaultValue?: string) {

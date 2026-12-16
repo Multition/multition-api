@@ -51,3 +51,5 @@ Với API đăng bài, Hoàng chốt phạm vi tạo đội hoặc dùng đội 
 Kiểm chứng tự động trong Docker với Node 24 và PostgreSQL đạt 68 test HTTP đăng bài, tổng 361/361 test và 5/5 test đồng thời nền DB. Đã chạy `db:generate`, migration từ DB tạm trống, kiểm tra drift, seed, `contracts:check`, typecheck và build. Các ca gồm tạo đội/chat, đề xuất trùng URL, retry, tranh suất với đăng/sửa và rollback toàn bộ khi ghi bài thất bại. Prettier đạt; ESLint không có lỗi, còn cảnh báo complexity 17 ở giao dịch sửa bài. Hoàng đã kiểm thử thủ công đăng bài bằng phiên Supabase thật.
 
 Trong review PR đăng tuyển, Codex dùng chung bộ đếm ký tự Unicode giữa chat và các DTO đăng, sửa bài. Các ca HTTP kiểm tra chuỗi sát giới hạn, kỹ năng chứa emoji và chuỗi không hợp lệ với PostgreSQL.
+
+Codex hiện thực ba API đọc đội cho màn quản lý bài tuyển. Phần tích hợp dùng lại phân trang, mapper bài tuyển, quy tắc hết hạn và quyền thành viên hiện tại, đồng thời kiểm tra response với client mobile qua HTTP local.

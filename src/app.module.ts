@@ -6,9 +6,10 @@ import { HealthController } from './health.controller.js';
 import { MessagingModule } from './messaging/messaging.module.js';
 import { ProfilesModule } from './profiles/profiles.module.js';
 import { RecruitmentModule } from './recruitment/recruitment.module.js';
+import { TeamsModule } from './teams/teams.module.js';
 
 @Module({
-  imports: [DatabaseModule, ProfilesModule, CompetitionsModule, RecruitmentModule, MessagingModule],
+  imports: [DatabaseModule, ProfilesModule, CompetitionsModule, RecruitmentModule, MessagingModule, TeamsModule],
   controllers: [HealthController],
 })
 export class AppModule {}

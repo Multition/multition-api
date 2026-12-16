@@ -10,6 +10,7 @@ export function createOpenApi(app: INestApplication) {
     .addServer('/')
     .addTag('System', 'Service health and database readiness.')
     .addTag('Profiles', 'Current account and onboarding state.')
+    .addTag('Teams', 'Current teams, rosters and recruitment management.')
     .addTag('Messaging', 'Direct chat requests, team chats and text messages.')
     .addBearerAuth({ type: 'http', scheme: 'bearer', bearerFormat: 'JWT' }, 'SupabaseBearer')
     .build();
