@@ -3,49 +3,23 @@ import { z } from 'zod';
 
 import type { components } from '../../openapi/generated/mvp-v1.js';
 import { DatabaseService } from '../database.service.js';
-import { Prisma, type Competition as CompetitionRecord } from '../generated/prisma/client.js';
+import { Prisma } from '../generated/prisma/client.js';
 import { ApiProblem } from '../http/api-problem.js';
 import { createCursorPage } from '../http/cursor-page.js';
+import {
+  toCompetition,
+  toCompetitionSummary,
+  type CompetitionSummaryRecord,
+} from './competition.mapper.js';
 import type { CompetitionQueryDto } from './dto/competition-query.dto.js';
 
 type Competition = components['schemas']['Competition'];
-type CompetitionSummary = components['schemas']['CompetitionSummary'];
 type CompetitionPage = components['schemas']['CompetitionPage'];
-type SummaryRecord = Pick<
-  CompetitionRecord,
-  | 'id'
-  | 'title'
-  | 'category'
-  | 'coverImageUrl'
-  | 'verificationStatus'
-  | 'reviewReason'
-  | 'organizerName'
-  | 'locationLabel'
-  | 'mode'
-  | 'registrationDeadlineAt'
-  | 'featured'
->;
 
 const positionSchema = z.strictObject({
   deadline: z.iso.datetime().nullable(),
   id: z.uuid(),
 });
-
-function toSummary(record: SummaryRecord): CompetitionSummary {
-  return {
-    id: record.id,
-    title: record.title,
-    category: record.category,
-    coverImageUrl: record.coverImageUrl,
-    verificationStatus: record.verificationStatus,
-    reviewReason: record.reviewReason,
-    organizerName: record.organizerName,
-    locationLabel: record.locationLabel,
-    mode: record.mode,
-    registrationDeadlineAt: record.registrationDeadlineAt?.toISOString() ?? null,
-    featured: record.featured,
-  };
-}
 
 @Injectable()
 export class CompetitionsService {
@@ -98,7 +72,7 @@ export class CompetitionsService {
       }
     }
 
-    const records = await this.database.$queryRaw<SummaryRecord[]>(Prisma.sql`
+    const records = await this.database.$queryRaw<CompetitionSummaryRecord[]>(Prisma.sql`
       SELECT competition_id AS id, title, category,
              cover_image_url AS "coverImageUrl",
              verification_status AS "verificationStatus",
@@ -115,7 +89,7 @@ export class CompetitionsService {
       deadline: record.registrationDeadlineAt?.toISOString() ?? null,
       id: record.id,
     }));
-    return { ...result, items: result.items.map(toSummary) };
+    return { ...result, items: result.items.map(toCompetitionSummary) };
   }
 
   async getCompetition(id: string): Promise<Competition> {
@@ -130,12 +104,6 @@ export class CompetitionsService {
         detail: 'The requested competition is unavailable.',
       });
     }
-    return {
-      ...toSummary(record),
-      description: record.description,
-      officialUrl: record.officialUrl,
-      minTeamSize: record.minTeamSize,
-      maxTeamSize: record.maxTeamSize,
-    };
+    return toCompetition(record);
   }
 }

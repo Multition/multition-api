@@ -64,6 +64,64 @@ Thử các endpoint tại `/api-docs`. Tham số và response của API đang ch
 được mô tả trong Swagger; quy tắc nghiệp vụ nằm trong
 [hợp đồng API MVP](openapi/MVP-CONTRACT.md).
 
+## API đề xuất và xác minh dành cho admin
+
+- `GET /v1/admin/competitions`: danh sách cuộc thi `PENDING_VERIFICATION`,
+  sắp theo thời điểm tạo rồi ID tăng dần; hỗ trợ `cursor` và `limit` (mặc định 20, tối đa 50).
+- `GET /v1/admin/competitions/{competitionId}`: xem cuộc thi ở mọi trạng thái,
+  gồm lý do từ chối, ID đích khi đã gộp và bài tuyển gần nhất còn liên kết.
+
+Các endpoint yêu cầu hồ sơ hoàn tất và tài khoản có `sub` thuộc `ADMIN_USER_IDS`
+của backend. Tài khoản thường nhận `403 FORBIDDEN`.
+`latestRecruitmentPost` tính trên mọi đội của cuộc thi, kể cả bài đã đóng;
+nếu chưa có bài thì trả `null`. Các thao tác đọc không cập nhật trạng thái dữ liệu.
+
+Ví dụ xem đề xuất Lá Xanh trong dữ liệu demo bằng phiên admin:
+
+```bash
+curl -H "Authorization: Bearer $ADMIN_ACCESS_TOKEN" \
+  'http://localhost:4000/v1/admin/competitions/c1000000-0000-4000-8000-000000000005'
+```
+
+`PATCH /v1/admin/competitions/{competitionId}` hỗ trợ:
+
+- `VERIFY`: xác minh bản đang chờ, có thể kèm `changes` để sửa thông tin cùng lúc.
+- `UPDATE`: sửa cuộc thi đã xác minh; bắt buộc có `changes`.
+- `MERGE`: gộp bản đang chờ vào `canonicalCompetitionId` đã xác minh, giữ nguyên
+  ID đội, bài, đơn, membership và hội thoại. Thông tin cuộc thi trên bài/đơn đọc theo đội ở đích.
+- `REJECT`: từ chối bản đang chờ, bắt buộc có `reason`. Bài còn mở và đơn đang chờ
+  đóng với `COMPETITION_REJECTED`; giữ nguyên đội, membership và hội thoại.
+
+Trường trong `changes` bị lược bỏ được giữ nguyên; các trường nullable có thể xóa
+bằng `null`. URL nguồn phải là HTTPS và không trùng URL chuẩn hóa của một cuộc thi
+đang chờ hoặc đã xác minh khác. Giới hạn quy mô phải phù hợp với các đội hiện có.
+
+Các thay đổi cuộc thi, bài, đơn và thông báo ghi trong cùng transaction.
+Bài đã hết hạn được xử lý trước, giữ lý do `POST_EXPIRED` và thời điểm kết thúc đơn
+bằng `closesAt`. Trưởng đội nhận thông báo xác minh/gộp/từ chối trỏ tới bài gần nhất
+của đội; ứng viên nhận thông báo cho các đơn bị đóng.
+
+Gửi lại quyết định khớp trạng thái và kết quả đang lưu trả `200`, không ghi lặp
+hiệu ứng. Quyết định mâu thuẫn trả `409 COMPETITION_REVIEW_RESOLVED`; muốn sửa
+cuộc thi đã xác minh phải dùng `UPDATE`. PATCH không yêu cầu `Idempotency-Key`.
+
+Khi gộp, nếu trưởng đội đã có membership đang hiệu lực ở đích hoặc quy mô đội
+không phù hợp, mặc định trả `409 COMPETITION_MERGE_CONFLICT` và chưa ghi thay đổi.
+Admin có thể gửi lại với `closeConflictingTeams: true`: đội phù hợp được chuyển;
+đội xung đột ở lại nguồn, đóng bài/đơn còn chờ với `COMPETITION_MERGE_CONFLICT`.
+Nguồn chuyển thành `MERGED` và lưu ID đích. Các đơn bị ảnh hưởng bởi membership
+ở đích đóng với `ALREADY_IN_TEAM`; đơn đã kết thúc giữ nguyên kết quả.
+Gửi lại cùng đích không chuyển đội hoặc ghi thông báo lần nữa.
+
+```bash
+curl -X PATCH -H "Authorization: Bearer $ADMIN_ACCESS_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"action":"VERIFY","changes":{"title":"Ý tưởng Xanh 2027"}}' \
+  'http://localhost:4000/v1/admin/competitions/c1000000-0000-4000-8000-000000000005'
+```
+
+Các ví dụ ghi thay đổi dữ liệu; chỉ thử trên DB local/test.
+
 ## API đọc bài tuyển
 
 - `GET /v1/recruitment-posts`: tìm bài còn tuyển theo `q` hoặc lọc theo
@@ -164,7 +222,7 @@ Ví dụ trên là thông báo đơn mới của Bình trong [dữ liệu demo](
 - `npm run contracts:check` kiểm tra contract MVP và bản OpenAPI xuất từ controller NestJS. Commit `openapi/openapi.json` và types sinh trong `openapi/generated/`. `npm run contracts:sync` cập nhật cả `mvp-v1.d.ts` và `core-api.d.ts` bên mobile.
 - Trần Nguyễn Kim Hoàng phụ trách module hồ sơ/CV, cuộc thi và admin, tuyển đội/ứng tuyển. Trương Hữu Quốc phụ trách Prisma, migrations, seed, chat và thông báo. Trần Nhật Bảo Anh phụ trách OpenAPI, nền tảng OAuth và tích hợp. [Phân công Assignment 3](https://github.com/Multition/multition-docs/blob/main/development/assignment-3-handoff.md)
 - Chạy `npm run typecheck`, `npm test` và `npm run build`. Đặt `DATABASE_URL` trỏ vào database test để chạy kiểm tra readiness. CI tự cấp một PostgreSQL test riêng.
-- `test/competitions.test.ts`, `test/recruitment-posts.test.ts`, `test/recruitment-post-publication.test.ts` và `test/recruitment-post-management.test.ts` kiểm tra API qua HTTP với PostgreSQL thật, chỉ giả lập bộ xác minh token. Mỗi file test tạo DB tạm, chạy migration và seed rồi dọn DB khi kết thúc, không ghi fixture vào DB dev. Tài khoản DB chạy test cần quyền `CREATE DATABASE`.
+- `test/competitions.test.ts`, `test/competition-review.test.ts`, `test/recruitment-posts.test.ts`, `test/recruitment-post-publication.test.ts` và `test/recruitment-post-management.test.ts` kiểm tra API qua HTTP với PostgreSQL thật, chỉ giả lập bộ xác minh token. Mỗi file test tạo DB tạm, chạy migration và seed rồi dọn DB khi kết thúc, không ghi fixture vào DB dev. Tài khoản DB chạy test cần quyền `CREATE DATABASE`.
 - Khi chạy cả bộ kiểm thử trên DB test mới, chạy `npm run db:migrate:prod` và `npm run db:seed` trước `npm test`; một số test nền dùng dữ liệu demo có sẵn. Không trỏ quy trình chuẩn bị DB test vào DB phát triển.
 
 ## Phát hành API
