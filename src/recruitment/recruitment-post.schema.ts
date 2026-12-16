@@ -39,6 +39,88 @@ export const updateRecruitmentPostSchema: SchemaObject = {
   properties: editablePostProperties,
 };
 
+const proposalSchema: SchemaObject = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['title', 'organizerName', 'category', 'officialUrl'],
+  properties: {
+    title: { type: 'string', minLength: 1, maxLength: 160 },
+    organizerName: { type: 'string', minLength: 1, maxLength: 160 },
+    category: { type: 'string', enum: Object.values(Category) },
+    officialUrl: { type: 'string', format: 'uri', pattern: '^https://', maxLength: 2048 },
+  },
+};
+
+const newTeamProperties = {
+  name: { type: 'string', minLength: 1, maxLength: 100 },
+  targetTeamSize: { type: 'integer', minimum: 2, maximum: 32767 },
+} satisfies NonNullable<SchemaObject['properties']>;
+
+export const publishRecruitmentPostSchema: SchemaObject = {
+  oneOf: [
+    {
+      type: 'object',
+      additionalProperties: false,
+      required: ['teamId', 'post'],
+      properties: {
+        teamId: { type: 'string', format: 'uuid' },
+        post: {
+          type: 'object',
+          additionalProperties: false,
+          required: [
+            'role',
+            'slotsTotal',
+            'description',
+            'requiredSkills',
+            'commitment',
+            'closesAt',
+          ],
+          properties: editablePostProperties,
+        },
+      },
+    },
+    {
+      type: 'object',
+      additionalProperties: false,
+      required: ['newTeam', 'post'],
+      properties: {
+        newTeam: {
+          oneOf: [
+            {
+              type: 'object',
+              additionalProperties: false,
+              required: ['name', 'targetTeamSize', 'competitionId'],
+              properties: {
+                ...newTeamProperties,
+                competitionId: { type: 'string', format: 'uuid' },
+              },
+            },
+            {
+              type: 'object',
+              additionalProperties: false,
+              required: ['name', 'targetTeamSize', 'competitionProposal'],
+              properties: { ...newTeamProperties, competitionProposal: proposalSchema },
+            },
+          ],
+        },
+        post: {
+          type: 'object',
+          additionalProperties: false,
+          required: [
+            'role',
+            'slotsTotal',
+            'description',
+            'requiredSkills',
+            'commitment',
+            'closesAt',
+          ],
+          properties: editablePostProperties,
+        },
+      },
+    },
+  ],
+};
+
 const postSchema: SchemaObject = {
   type: 'object',
   required: [

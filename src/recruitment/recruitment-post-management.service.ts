@@ -2,15 +2,15 @@ import { Inject, Injectable } from '@nestjs/common';
 
 import type { components } from '../../openapi/generated/mvp-v1.js';
 import { DatabaseService } from '../database.service.js';
-import {
-  Prisma,
-  type RecruitmentPost as RecruitmentPostRecord,
-} from '../generated/prisma/client.js';
-import type { ApplicationClosedReason } from '../generated/prisma/enums.js';
+import { Prisma } from '../generated/prisma/client.js';
 import { ApiProblem } from '../http/api-problem.js';
-import { recordNotifications } from '../notifications/record-notifications.js';
 import type { UpdateRecruitmentPostDto } from './dto/update-recruitment-post.dto.js';
-import { postInclude, toPost } from './recruitment-post.mapper.js';
+import {
+  ensureRecruitmentCapacity,
+  closePendingApplications,
+  expirePost,
+  getManagedPost,
+} from './recruitment-post-lifecycle.js';
 
 type ManagedPost = components['schemas']['ManagedRecruitmentPost'];
 
@@ -40,7 +40,7 @@ export class RecruitmentPostManagementService {
           throw postNotOpen();
         }
         if (post.closesAt <= now) {
-          await this.expirePost(tx, post.id, post.closesAt, now);
+          await expirePost(tx, post.id, post.closesAt, now);
           return { expired: true as const };
         }
         const hasApplications = (await tx.application.count({ where: { postId } })) > 0;
@@ -67,7 +67,13 @@ export class RecruitmentPostManagementService {
           });
         }
         if (input.slotsTotal !== undefined && input.slotsTotal !== post.slotsTotal) {
-          await this.checkSeatAllowance(tx, post, input.slotsTotal, now);
+          await ensureRecruitmentCapacity(
+            tx,
+            post.teamId,
+            input.slotsTotal - post.slotsFilled,
+            now,
+            postId,
+          );
         }
         await tx.recruitmentPost.update({
           where: { id: postId },
@@ -93,7 +99,7 @@ export class RecruitmentPostManagementService {
             })),
           });
         }
-        return { body: await this.getManagedPost(tx, postId, now) };
+        return { body: await getManagedPost(tx, postId, now) };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
     );
@@ -110,21 +116,21 @@ export class RecruitmentPostManagementService {
         const post = await this.lockPostForCaptain(tx, userId, postId);
         const now = new Date();
         if (post.status === 'CLOSED' && post.moderationClosedReason === null) {
-          return { body: await this.getManagedPost(tx, postId, now) };
+          return { body: await getManagedPost(tx, postId, now) };
         }
         if (post.status !== 'OPEN') {
           throw postNotOpen();
         }
         if (post.closesAt <= now) {
-          await this.expirePost(tx, postId, post.closesAt, now);
+          await expirePost(tx, postId, post.closesAt, now);
           return { expired: true as const };
         }
         await tx.recruitmentPost.update({
           where: { id: postId },
           data: { status: 'CLOSED', updatedAt: now },
         });
-        await this.closePendingApplications(tx, postId, 'POST_CLOSED', now, userId);
-        return { body: await this.getManagedPost(tx, postId, now) };
+        await closePendingApplications(tx, { postId }, 'POST_CLOSED', now, userId);
+        return { body: await getManagedPost(tx, postId, now) };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
     );
@@ -163,100 +169,5 @@ export class RecruitmentPostManagementService {
       });
     }
     return tx.recruitmentPost.findUniqueOrThrow({ where: { id: postId } });
-  }
-
-  private async expirePost(
-    tx: Prisma.TransactionClient,
-    postId: string,
-    closesAt: Date,
-    now: Date,
-  ) {
-    await tx.recruitmentPost.update({
-      where: { id: postId },
-      data: { status: 'EXPIRED', updatedAt: now },
-    });
-    await this.closePendingApplications(tx, postId, 'POST_EXPIRED', closesAt, null);
-  }
-
-  private async checkSeatAllowance(
-    tx: Prisma.TransactionClient,
-    post: RecruitmentPostRecord,
-    slotsTotal: number,
-    now: Date,
-  ) {
-    const team = await tx.team.findUniqueOrThrow({
-      where: { id: post.teamId },
-      select: {
-        targetTeamSize: true,
-        _count: { select: { memberships: { where: { endedAt: null } } } },
-      },
-    });
-    const otherPosts = await tx.recruitmentPost.findMany({
-      where: { teamId: post.teamId, id: { not: post.id }, status: 'OPEN' },
-      orderBy: { id: 'asc' },
-    });
-    let reservedSeats = 0;
-    for (const other of otherPosts) {
-      if (other.closesAt <= now) {
-        await this.expirePost(tx, other.id, other.closesAt, now);
-      } else {
-        reservedSeats += other.slotsTotal - other.slotsFilled;
-      }
-    }
-    const remainingSeats = slotsTotal - post.slotsFilled;
-    if (remainingSeats + reservedSeats + team._count.memberships > team.targetTeamSize) {
-      throw new ApiProblem({
-        status: 409,
-        code: 'TEAM_CAPACITY_EXCEEDED',
-        title: 'Team recruitment capacity exceeded',
-        detail: 'The requested seats exceed the remaining team capacity.',
-      });
-    }
-  }
-
-  private async closePendingApplications(
-    tx: Prisma.TransactionClient,
-    postId: string,
-    reason: ApplicationClosedReason,
-    resolvedAt: Date,
-    actorId: string | null,
-  ) {
-    // RETURNING limits notifications to the applications this transaction actually resolved.
-    const applications = await tx.$queryRaw<{ id: string; applicantId: string }[]>(Prisma.sql`
-      UPDATE application SET status = 'CLOSED', closed_reason = ${reason}::application_closed_reason,
-                             resolved_at = ${resolvedAt}
-       WHERE post_id = ${postId}::uuid AND status = 'PENDING'
-       RETURNING application_id AS id, applicant_id AS "applicantId"
-    `);
-    await recordNotifications(
-      tx,
-      applications.map((application) => ({
-        recipientId: application.applicantId,
-        actorId,
-        type: 'APPLICATION_CLOSED' as const,
-        applicationId: application.id,
-      })),
-    );
-  }
-
-  private async getManagedPost(
-    tx: Prisma.TransactionClient,
-    postId: string,
-    now: Date,
-  ): Promise<ManagedPost> {
-    const record = await tx.recruitmentPost.findUniqueOrThrow({
-      where: { id: postId },
-      include: postInclude,
-    });
-    const applications = await tx.application.groupBy({
-      by: ['status'],
-      where: { postId },
-      _count: true,
-    });
-    return {
-      ...toPost(record, now),
-      hasApplications: applications.length > 0,
-      pendingApplicationCount: applications.find(({ status }) => status === 'PENDING')?._count ?? 0,
-    };
   }
 }

@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   HttpCode,
   Inject,
   Param,
@@ -10,6 +11,7 @@ import {
   Post,
   Query,
   Req,
+  Res,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -19,6 +21,8 @@ import {
   ApiConflictResponse,
   ApiDefaultResponse,
   ApiForbiddenResponse,
+  ApiHeader,
+  ApiCreatedResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
@@ -28,17 +32,23 @@ import {
   ApiUnauthorizedResponse,
   ApiUnprocessableEntityResponse,
 } from '@nestjs/swagger';
+import type { Response } from 'express';
 
 import { ProfileRequiredGuard } from '../auth/profile-required.guard.js';
 import { SupabaseAuthGuard, type AuthenticatedRequest } from '../auth/supabase-auth.guard.js';
 import { createApiValidationPipe } from '../http/api-validation.pipe.js';
 import { ApiProblem } from '../http/api-problem.js';
 import { problemSchema } from '../http/problem.schema.js';
+import { hashJsonPayload } from '../idempotency/idempotency.service.js';
+import type { JsonValue } from '../lib/canonical-json.js';
+import { PublishRecruitmentPostDto } from './dto/publish-recruitment-post.dto.js';
 import { RecruitmentPostQueryDto } from './dto/recruitment-post-query.dto.js';
 import { UpdateRecruitmentPostDto } from './dto/update-recruitment-post.dto.js';
 import { RecruitmentPostManagementService } from './recruitment-post-management.service.js';
+import { RecruitmentPostPublishingService } from './recruitment-post-publishing.service.js';
 import {
   managedRecruitmentPostSchema,
+  publishRecruitmentPostSchema,
   recruitmentPostDetailSchema,
   recruitmentPostPageSchema,
   updateRecruitmentPostSchema,
@@ -71,7 +81,98 @@ export class RecruitmentPostsController {
     @Inject(RecruitmentPostsService) private readonly posts: RecruitmentPostsService,
     @Inject(RecruitmentPostManagementService)
     private readonly management: RecruitmentPostManagementService,
+    @Inject(RecruitmentPostPublishingService)
+    private readonly publishing: RecruitmentPostPublishingService,
   ) {}
+
+  @Post()
+  @ApiOperation({
+    operationId: 'publishRecruitmentPost',
+    summary: 'Publish a one-role recruitment post for a new or existing team',
+    description:
+      'Creates the team, captain membership, team conversation and first post atomically when newTeam is supplied. Proposals create or reuse a pending competition by normalized source URL.',
+  })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: true,
+    schema: { type: 'string', format: 'uuid' },
+  })
+  @ApiBody({ schema: publishRecruitmentPostSchema })
+  @ApiCreatedResponse({
+    description: 'Post published and team established if requested.',
+    schema: managedRecruitmentPostSchema,
+    headers: { Location: { schema: { type: 'string', format: 'uri-reference' } } },
+  })
+  @ApiOkResponse({
+    description: 'Earlier successful publication replayed with the current resource.',
+    schema: managedRecruitmentPostSchema,
+  })
+  @ApiForbiddenResponse({
+    description:
+      'A completed profile and current captain permission for an existing team are required.',
+    content: problemContent,
+  })
+  @ApiConflictResponse({
+    description:
+      'Team capacity, membership, competition state or retry key conflicts with this operation.',
+    content: problemContent,
+  })
+  @ApiUnprocessableEntityResponse({
+    description: 'Invalid publication fields.',
+    content: problemContent,
+  })
+  async publishRecruitmentPost(
+    @Req() request: AuthenticatedRequest,
+    @Headers('Idempotency-Key') key: unknown,
+    @Body() body: unknown,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const input: PublishRecruitmentPostDto = await createApiValidationPipe().transform(body, {
+      type: 'body',
+      metatype: PublishRecruitmentPostDto,
+    });
+    const errors = [];
+    if ((input.teamId !== undefined) === (input.newTeam !== undefined)) {
+      errors.push({ field: 'body', message: 'Supply exactly one of teamId and newTeam.' });
+    }
+    if (
+      input.newTeam &&
+      (input.newTeam.competitionId !== undefined) ===
+        (input.newTeam.competitionProposal !== undefined)
+    ) {
+      errors.push({
+        field: 'newTeam',
+        message: 'Supply exactly one of competitionId and competitionProposal.',
+      });
+    }
+    if (input.post.commitment.minHoursPerWeek > input.post.commitment.maxHoursPerWeek) {
+      errors.push({
+        field: 'post.commitment.minHoursPerWeek',
+        message: 'The minimum hours must not exceed the maximum.',
+      });
+    }
+    if (errors.length > 0) {
+      throw new ApiProblem({
+        status: 422,
+        code: 'VALIDATION_FAILED',
+        title: 'Validation failed',
+        detail: 'Check the supplied fields.',
+        errors,
+      });
+    }
+    // Retry compares the original JSON payload, not values changed by trimming or DTO defaults.
+    const result = await this.publishing.publish(
+      request.auth.userId,
+      key,
+      input,
+      hashJsonPayload(body as JsonValue),
+    );
+    response.status(result.status);
+    if (result.status === 201) {
+      response.location(`/v1/recruitment-posts/${result.body.id}`);
+    }
+    return result.body;
+  }
 
   @Get()
   @ApiOperation({

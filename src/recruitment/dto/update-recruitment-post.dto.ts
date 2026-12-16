@@ -23,7 +23,7 @@ import { ParticipationMode } from '../../generated/prisma/enums.js';
 const trimString = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
 
-class WeeklyCommitmentDto {
+export class WeeklyCommitmentDto {
   @IsEnum(ParticipationMode)
   mode!: ParticipationMode;
 

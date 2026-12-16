@@ -692,7 +692,7 @@ describe.runIf(Boolean(databaseUrl))('recruitment post management over HTTP', ()
     }
   });
 
-  it('documents management and messaging together without advertising an unimplemented publication endpoint', async () => {
+  it('documents management, publication and messaging together', async () => {
     const response = await request(app!.getHttpServer()).get('/api-docs-json').expect(200);
     const edit = response.body.paths['/v1/recruitment-posts/{postId}'].patch;
     const close = response.body.paths['/v1/recruitment-posts/{postId}/close'].post;
@@ -711,6 +711,8 @@ describe.runIf(Boolean(databaseUrl))('recruitment post management over HTTP', ()
     expect(
       response.body.paths['/v1/conversations/{conversationId}/messages'].post.operationId,
     ).toBe('sendMessage');
-    expect(response.body.paths['/v1/recruitment-posts'].post).toBeUndefined();
+    expect(response.body.paths['/v1/recruitment-posts'].post.operationId).toBe(
+      'publishRecruitmentPost',
+    );
   });
 });
