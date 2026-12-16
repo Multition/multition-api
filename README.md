@@ -200,6 +200,90 @@ Swagger tại `/api-docs` mô tả đầy đủ payload và response quản lý 
 
 Các endpoint đọc phù hợp với màn **Đội & bài đăng của tôi** trên mobile. Mỗi lần đọc kiểm tra lại tư cách thành viên theo dữ liệu hiện tại.
 
+## API nộp và theo dõi đơn
+
+- `POST /v1/recruitment-posts/{postId}/applications`: nộp đơn với JSON object
+  gồm `message` và `cvId` tùy chọn; gửi `{}` nếu không có lời nhắn hoặc CV.
+  Cuộc thi đang chờ xác minh vẫn nhận đơn. Nộp đơn chưa chiếm suất hoặc tạo membership.
+- `GET /v1/me/applications`: các đơn của người gọi, gồm cả lịch sử.
+- `GET /v1/recruitment-posts/{postId}/applications`: các đơn đến, chỉ trưởng đội hiện tại.
+- `GET /v1/applications/{applicationId}`: chi tiết cho chủ đơn hoặc trưởng đội hiện tại;
+  tài khoản khác nhận `404`.
+
+Các endpoint yêu cầu access token và hồ sơ. Hai danh sách hỗ trợ `status`,
+`cursor`, `limit` (mặc định 20, tối đa 50), mới nhất trước rồi ID giảm dần.
+Đọc và lọc dùng trạng thái hiệu lực: đơn đang chờ trên bài quá hạn hiển thị
+`CLOSED` / `POST_EXPIRED`, với `resolvedAt` bằng hạn bài, không ghi DB khi đọc.
+
+Nộp đơn cần UUID `Idempotency-Key`: lần đầu trả `201` kèm `Location`;
+gửi lại cùng key và payload trả `200` với đơn hiện tại, không lặp thông báo.
+Mỗi người chỉ có một đơn cho mỗi bài trong toàn bộ lịch sử. Thứ tự lỗi nghiệp vụ
+là `APPLICATION_EXISTS` (kèm ID đơn), `ALREADY_IN_TEAM`, rồi `POST_NOT_OPEN`.
+Đơn và thông báo `APPLICATION_SUBMITTED` cho trưởng đội được ghi cùng giao dịch.
+
+`cvId` phải là CV hiện hành của người nộp; bỏ trường hoặc gửi `null` không cấp
+quyền chia sẻ. Response không chứa khóa lưu trữ hoặc metadata tệp riêng tư.
+`cvShared` phản ánh consent với tệp còn hiệu lực; `canDownloadCv` xét thêm người
+đọc và trạng thái đơn/bài. Chủ đơn có thể truy cập CV đã chia sẻ còn hiệu lực,
+còn trưởng đội chỉ được khi đơn đang chờ và bài còn tuyển.
+API upload, thay/gỡ CV, thay consent và cấp link R2 chưa được hiện thực ở đây.
+
+Để thử bằng dữ liệu demo, dùng Giang nộp đơn không CV vào bài
+`b1000000-0000-4000-8000-000000000003`; Hà là trưởng đội nhận đơn.
+Các tài khoản demo cần được ánh xạ với phiên xác thực khi thử HTTP thủ công;
+xem [prisma/SEED.md](prisma/SEED.md).
+
+## API rút và xét đơn
+
+- `POST /v1/applications/{applicationId}/withdraw`: chỉ chủ đơn được rút.
+- `POST /v1/applications/{applicationId}/decision` với `{"decision":"ACCEPT"}`
+  hoặc `{"decision":"REJECT"}`: chỉ trưởng đội hiện tại được quyết định.
+
+Hai endpoint trả `200` với đơn hiện tại. Không cần `Idempotency-Key`: gửi lại
+cùng quyết định giữ kết quả và không lặp thông báo/membership; quyết định khác
+trạng thái cuối trả `409 APPLICATION_NOT_PENDING`. Người có quyền đọc nhưng
+không có quyền thao tác nhận `403`; tài khoản ngoài quyền đọc nhận `404`.
+
+Chỉ xử lý đơn `PENDING` trên bài còn mở, còn hạn. Rút và từ chối được phép khi
+cuộc thi đang chờ xác minh. ACCEPT yêu cầu `VERIFIED`, nếu không trả
+`COMPETITION_NOT_VERIFIED` mà không thay đổi đơn hoặc suất. Bài hết hạn được
+xử lý trước quyết định mới: đóng đơn với `POST_EXPIRED`, ghi thông báo cùng
+giao dịch và trả `APPLICATION_NOT_PENDING`; `resolvedAt` giữ đúng `closesAt`.
+
+ACCEPT kiểm tra membership đang hiệu lực, suất bài và tổng thành viên trước
+khi tạo membership và tăng `slotsFilled`. Bài đủ suất chuyển `FILLED`, các đơn
+còn chờ của bài đóng với `POST_FILLED`. Các đơn khác còn chờ của ứng viên trong
+cùng cuộc thi đóng với `ALREADY_IN_TEAM`; bài đã quá hạn được xử lý trước để
+giữ đúng lý do và thời điểm hết hạn. Lịch sử quyết định không bị ghi đè.
+
+Membership mới cấp quyền đọc/gửi trong hội thoại đội hiện có, không tạo thêm chat.
+Đơn, membership, suất và thông báo được ghi nguyên tử. Giao dịch khóa cuộc thi
+trước rồi các đội/bài bị ảnh hưởng theo thứ tự ID; quyết định trong cùng cuộc thi
+được xử lý lần lượt để phối hợp với đăng tuyển, nộp đơn và admin.
+
+## API rời đội và loại thành viên
+
+`DELETE /v1/teams/{teamId}/members/{membershipId}` trả `204` không có body.
+Thành viên thường được kết thúc membership của chính mình; trưởng đội hiện tại
+được loại thành viên khác. Trưởng đội không thể tự rời (`CAPTAIN_CANNOT_LEAVE`).
+Thành viên thường thao tác trên người khác nhận `403`; membership không tồn tại,
+không thuộc đội trong đường dẫn hoặc ngoài quyền truy cập nhận `404`.
+
+Endpoint chỉ đặt `endedAt` trên đúng lượt tham gia, giữ nguyên đơn ACCEPTED,
+tin nhắn và thông báo đã ghi. Không cần `Idempotency-Key`: chủ membership hoặc
+trưởng đội hiện tại gửi lại cùng ID nhận `204`, giữ thời điểm kết thúc đầu tiên.
+Replay ID cũ không kết thúc một membership mới của cùng người.
+
+Sau khi hoàn tất, người đã rời không còn quyền đọc/gửi chat đội, kể cả gửi lại
+tin bằng key cũ. Transaction khóa đội trước rồi membership, phối hợp với khóa
+`FOR SHARE` của thao tác gửi tin hiện có. Thành viên hiện tại vẫn đọc được lịch sử.
+
+`confirmedMemberCount` giảm và hạn mức tuyển được tính lại theo đội hình hiện tại.
+`slotsFilled` vẫn đếm các lượt duyệt trong lịch sử, không giảm khi rời đội;
+bài đã FILLED không tự mở lại. Trưởng đội có thể đăng bài mới trong hạn mức.
+Người đã rời có thể nộp đơn trên bài khác và được nhận lại theo quy tắc hiện có,
+nhưng không nộp lại được trên bài đã có đơn trong lịch sử.
+
 ## API chat và thông báo
 
 - **Chat đội.** `GET /v1/conversations?kind=TEAM`, `GET /v1/conversations/{id}`, `GET`/`POST /v1/conversations/{id}/messages` dùng chung với chat 1–1. Chỉ thành viên có membership `ended_at IS NULL` đọc và gửi được; người đã rời nhận `404`, kể cả khi gửi lại cùng `Idempotency-Key`, còn tin đã gửi vẫn trong lịch sử của đội. Gửi tin khóa membership `FOR SHARE`, nên thao tác rời đội chờ tin đang ghi xong.
