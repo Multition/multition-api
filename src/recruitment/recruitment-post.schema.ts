@@ -121,6 +121,19 @@ export const publishRecruitmentPostSchema: SchemaObject = {
   ],
 };
 
+export const competitionReferenceSchema: SchemaObject = {
+  type: 'object',
+  required: ['id', 'title', 'category', 'coverImageUrl', 'verificationStatus', 'reviewReason'],
+  properties: {
+    id: { type: 'string', format: 'uuid' },
+    title: { type: 'string', minLength: 1, maxLength: 160 },
+    category: { type: 'string', enum: Object.values(Category) },
+    coverImageUrl: { type: ['string', 'null'], format: 'uri' },
+    verificationStatus: { type: 'string', enum: Object.values(CompetitionVerificationStatus) },
+    reviewReason: { type: ['string', 'null'] },
+  },
+};
+
 const postSchema: SchemaObject = {
   type: 'object',
   required: [
@@ -155,18 +168,7 @@ const postSchema: SchemaObject = {
         name: { type: 'string' },
       },
     },
-    competition: {
-      type: 'object',
-      required: ['id', 'title', 'category', 'coverImageUrl', 'verificationStatus', 'reviewReason'],
-      properties: {
-        id: { type: 'string', format: 'uuid' },
-        title: { type: 'string', minLength: 1, maxLength: 160 },
-        category: { type: 'string', enum: Object.values(Category) },
-        coverImageUrl: { type: ['string', 'null'], format: 'uri' },
-        verificationStatus: { type: 'string', enum: Object.values(CompetitionVerificationStatus) },
-        reviewReason: { type: ['string', 'null'] },
-      },
-    },
+    competition: competitionReferenceSchema,
     captain: {
       type: 'object',
       required: ['id', 'displayName', 'avatarUrl'],
@@ -209,6 +211,15 @@ export const recruitmentPostPageSchema: SchemaObject = {
   required: ['items', 'nextCursor'],
   properties: {
     items: { type: 'array', items: postSchema },
+    nextCursor: { type: ['string', 'null'] },
+  },
+};
+
+export const managedRecruitmentPostPageSchema: SchemaObject = {
+  type: 'object',
+  required: ['items', 'nextCursor'],
+  properties: {
+    items: { type: 'array', items: managedRecruitmentPostSchema },
     nextCursor: { type: ['string', 'null'] },
   },
 };

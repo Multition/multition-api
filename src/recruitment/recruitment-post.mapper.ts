@@ -1,5 +1,15 @@
 import type { components } from '../../openapi/generated/mvp-v1.js';
 import type { Prisma } from '../generated/prisma/client.js';
+import type { ApplicationStatus } from '../generated/prisma/enums.js';
+
+export const competitionReferenceSelect = {
+  id: true,
+  title: true,
+  category: true,
+  coverImageUrl: true,
+  verificationStatus: true,
+  reviewReason: true,
+} satisfies Prisma.CompetitionSelect;
 
 export const postInclude = {
   requiredSkills: {
@@ -12,16 +22,7 @@ export const postInclude = {
       name: true,
       competitionId: true,
       targetTeamSize: true,
-      competition: {
-        select: {
-          id: true,
-          title: true,
-          category: true,
-          coverImageUrl: true,
-          verificationStatus: true,
-          reviewReason: true,
-        },
-      },
+      competition: { select: competitionReferenceSelect },
       memberships: {
         where: { role: 'CAPTAIN', endedAt: null },
         select: { user: { select: { userId: true, displayName: true, avatarUrl: true } } },
@@ -64,5 +65,20 @@ export function toPost(record: PostRecord, now: Date): components['schemas']['Re
     closesAt: record.closesAt.toISOString(),
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString(),
+  };
+}
+
+export function toManagedPost(
+  record: PostRecord,
+  now: Date,
+  counts: { status: ApplicationStatus; _count: number }[],
+): components['schemas']['ManagedRecruitmentPost'] {
+  const post = toPost(record, now);
+  return {
+    ...post,
+    hasApplications: counts.length > 0,
+    pendingApplicationCount: post.status === 'OPEN'
+      ? counts.find(({ status }) => status === 'PENDING')?._count ?? 0
+      : 0,
   };
 }

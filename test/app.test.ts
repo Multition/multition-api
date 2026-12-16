@@ -145,6 +145,27 @@ describe('Multition API', () => {
     });
   });
 
+  it('documents the team list, roster and managed post responses', async () => {
+    const response = await request(app.getHttpServer()).get('/api-docs-json').expect(200);
+    const page = { content: { 'application/json': { schema: { required: ['items', 'nextCursor'] } } } };
+    expect(response.body.paths).toMatchObject({
+      '/v1/me/teams': { get: { operationId: 'listMyTeams', responses: { 200: page } } },
+      '/v1/teams/{teamId}': { get: {
+        operationId: 'getTeam',
+        responses: { 200: { content: { 'application/json': { schema: {
+          allOf: expect.arrayContaining([expect.objectContaining({
+            required: ['members', 'openReservedSeats', 'availableToPublish'],
+          })]),
+        } } } } },
+      } },
+      '/v1/teams/{teamId}/recruitment-posts': { get: {
+        operationId: 'listManagedRecruitmentPosts',
+        parameters: expect.arrayContaining([expect.objectContaining({ name: 'status', in: 'query' })]),
+        responses: { 200: page },
+      } },
+    });
+  });
+
   it.runIf(Boolean(process.env.DATABASE_URL))('reports database readiness', async () => {
     const response = await request(app.getHttpServer()).get('/ready').expect(200);
     expect(response.body).toMatchObject({ status: 'ok', service: 'multition-api' });

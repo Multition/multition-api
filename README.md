@@ -134,6 +134,14 @@ curl -X PATCH -H "Authorization: Bearer $ACCESS_TOKEN" \
 Các thao tác này thay đổi dữ liệu; thử trên DB local/test.
 Swagger tại `/api-docs` mô tả đầy đủ payload và response quản lý bài.
 
+## API đọc đội và lịch sử tuyển
+
+- `GET /v1/me/teams` trả đội mà người gọi đang tham gia. Dùng `role=CAPTAIN` để chọn đội có thể đăng tuyển và `competitionId` để giới hạn theo cuộc thi.
+- `GET /v1/teams/{teamId}` trả đội hình hiện tại, ID hội thoại và hạn mức đăng thêm cho thành viên của đội.
+- `GET /v1/teams/{teamId}/recruitment-posts` trả các bài hiện tại và lịch sử cho trưởng đội, có bộ lọc `status`, phân trang và số đơn chờ. Bài qua hạn xuất hiện với trạng thái hiệu lực `EXPIRED`.
+
+Các endpoint đọc phù hợp với màn **Đội & bài đăng của tôi** trên mobile. Mỗi lần đọc kiểm tra lại tư cách thành viên theo dữ liệu hiện tại.
+
 ## Schema, OpenAPI và kiểm thử
 
 - [Hợp đồng API MVP v1](openapi/MVP-CONTRACT.md) ghi các endpoint, quyền và ca nghiệm thu theo nghiệp vụ đã chốt. [OpenAPI YAML của MVP](openapi/mvp-v1.yaml)

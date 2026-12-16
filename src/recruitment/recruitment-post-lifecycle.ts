@@ -3,7 +3,7 @@ import type { Prisma } from '../generated/prisma/client.js';
 import type { ApplicationClosedReason } from '../generated/prisma/enums.js';
 import { ApiProblem } from '../http/api-problem.js';
 import { recordNotifications } from '../notifications/record-notifications.js';
-import { postInclude, toPost } from './recruitment-post.mapper.js';
+import { postInclude, toManagedPost } from './recruitment-post.mapper.js';
 
 export async function closePendingApplications(
   tx: Prisma.TransactionClient,
@@ -98,9 +98,5 @@ export async function getManagedPost(
     where: { postId },
     _count: true,
   });
-  return {
-    ...toPost(record, now),
-    hasApplications: applications.length > 0,
-    pendingApplicationCount: applications.find(({ status }) => status === 'PENDING')?._count ?? 0,
-  };
+  return toManagedPost(record, now, applications);
 }
