@@ -64,10 +64,10 @@ const messageText = {
   description: 'Plain text, trimmed before validation. Whitespace-only text is invalid.',
 } as const;
 
-const uuid: SchemaObject = { type: 'string', format: 'uuid' };
+export const uuid: SchemaObject = { type: 'string', format: 'uuid' };
 const nullableUuid: SchemaObject = { type: ['string', 'null'], format: 'uuid' };
-const timestamp: SchemaObject = { type: 'string', format: 'date-time', pattern: 'Z$' };
-const userSummary: SchemaObject = {
+export const timestamp: SchemaObject = { type: 'string', format: 'date-time', pattern: 'Z$' };
+export const userSummary: SchemaObject = {
   type: 'object',
   required: ['id', 'displayName', 'avatarUrl'],
   properties: {
@@ -125,7 +125,7 @@ export const conversationSchema: SchemaObject = {
   },
 };
 
-function pageOf(schema: SchemaObject): SchemaObject {
+export function pageOf(schema: SchemaObject): SchemaObject {
   return {
     type: 'object',
     required: ['items', 'nextCursor'],
