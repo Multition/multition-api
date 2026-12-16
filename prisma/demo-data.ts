@@ -863,7 +863,8 @@ export const demoMessages: Prisma.MessageUncheckedCreateInput[] = [
 
 const read = (iso: string) => ({ readAt: at(iso) });
 
-export const demoNotifications: Prisma.NotificationUncheckedCreateInput[] = [
+/** Mọi dòng ghi `readAt` (mặc định null) để seed lại đặt thông báo chưa đọc về đúng trạng thái demo. */
+export const demoNotifications: Prisma.NotificationUncheckedCreateInput[] = ([
   { id: N.binhAnSubmitted, recipientId: U.binh, actorId: U.an, type: 'APPLICATION_SUBMITTED', applicationId: A.anToNovaMobilePending, createdAt: at('2026-12-04T02:00:00Z') },
   { id: N.binhGiangSubmitted, recipientId: U.binh, actorId: U.giang, type: 'APPLICATION_SUBMITTED', applicationId: A.giangToNovaMobilePending, createdAt: at('2026-12-05T02:00:00Z'), ...read('2026-12-05T03:00:00Z') },
   { id: N.chiAccepted, recipientId: U.chi, actorId: U.binh, type: 'APPLICATION_ACCEPTED', applicationId: A.chiToNovaBackendAccepted, createdAt: at('2026-11-04T02:00:00Z'), ...read('2026-11-04T04:00:00Z') },
@@ -881,4 +882,4 @@ export const demoNotifications: Prisma.NotificationUncheckedCreateInput[] = [
   { id: N.dungNovaMessage, recipientId: U.dung, actorId: U.chi, type: 'MESSAGE_RECEIVED', messageId: MSG.novaChiBackend, createdAt: at('2026-11-07T02:05:00Z') },
   { id: N.giangChatRequest, recipientId: U.giang, actorId: U.son, type: 'CHAT_REQUEST_RECEIVED', chatRequestId: CR.sonToGiangIgnored, createdAt: at('2026-11-25T02:00:00Z'), ...read('2026-11-26T02:00:00Z') },
   { id: N.phuongChatRequest, recipientId: U.phuong, actorId: U.minh, type: 'CHAT_REQUEST_RECEIVED', chatRequestId: CR.minhToPhuongBlocked, createdAt: at('2026-11-23T02:00:00Z'), ...read('2026-11-23T05:00:00Z') },
-];
+] satisfies Prisma.NotificationUncheckedCreateInput[]).map((row) => ({ readAt: null, ...row }));

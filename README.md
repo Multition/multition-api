@@ -154,7 +154,7 @@ curl -X PATCH -H "Authorization: Bearer $ACCESS_TOKEN" -H 'Content-Type: applica
   -d '{"read":true}' 'http://localhost:4000/v1/notifications/ce000000-0000-4000-8000-000000000001'
 ```
 
-Ví dụ trên là thông báo đơn mới của Bình trong [dữ liệu demo](prisma/SEED.md). Test ghi dữ liệu dùng hồ sơ tạm và đội tạm trong [test/helpers](test/helpers/team.ts), không đổi dữ liệu seed.
+Ví dụ trên là thông báo đơn mới của Bình trong [dữ liệu demo](prisma/SEED.md). `PATCH` đổi dữ liệu demo; chạy `npm run db:seed` để đưa thông báo về chưa đọc trước khi chạy test. Test ghi dữ liệu dùng hồ sơ tạm và đội tạm trong [test/helpers](test/helpers/team.ts), không đổi dữ liệu seed.
 
 ## Schema, OpenAPI và kiểm thử
 
