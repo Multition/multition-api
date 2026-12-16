@@ -87,6 +87,53 @@ Ví dụ dùng cuộc thi Imagine Cup và bài Nova trong [dữ liệu demo](pri
 Trạng thái và số suất được tính tại thời điểm đọc, không ghi thay đổi xuống DB.
 Chi tiết tham số và response nằm trong Swagger tại `/api-docs`.
 
+## API đăng và quản lý bài tuyển
+
+`POST /v1/recruitment-posts` nhận đúng một trong `teamId` và `newTeam`,
+cùng dữ liệu `post`. Với đội hiện có, người gọi phải là trưởng đội.
+`newTeam` nhận tên, quy mô mục tiêu và đúng một trong `competitionId`
+đã xác minh hoặc `competitionProposal`. API tạo đội, tư cách trưởng đội,
+hội thoại đội và bài đầu tiên trong cùng giao dịch; các đơn khác còn chờ
+của người gọi trong cùng cuộc thi đóng với `ALREADY_IN_TEAM`.
+
+Đề xuất trùng URL chuẩn hóa với bản đang chờ dùng lại ID và giữ thông tin gốc.
+Nếu URL thuộc cuộc thi đã xác minh, API trả `409 COMPETITION_ALREADY_EXISTS`
+kèm ID để chọn lại. Bài của đề xuất đang chờ lên Search ngay, nhưng cuộc thi
+chưa xuất hiện trong danh mục.
+
+Mỗi lần đăng cần một UUID `Idempotency-Key`. Khi mất kết nối, gửi lại cùng
+key và payload trong cửa sổ 24 giờ: lần đầu trả `201` kèm `Location`,
+lần gửi lại trả `200` với bài hiện tại, không tạo thêm đội hoặc hội thoại.
+Payload khác dùng lại key trả `409 IDEMPOTENCY_KEY_REUSED`; yêu cầu trùng
+đang xử lý trả `409 REQUEST_IN_PROGRESS`.
+
+Số suất đăng không vượt quy mô mục tiêu trừ thành viên hiện tại (gồm trưởng đội)
+và suất chưa lấp của các bài còn mở, còn hạn. Các thao tác đăng và sửa cùng đội
+dùng chung khóa giao dịch để tránh vượt hạn mức khi gửi đồng thời.
+
+- `PATCH /v1/recruitment-posts/{postId}`: cập nhật bài đang mở. Trường bị
+  lược bỏ được giữ nguyên; `goal: null` xóa mục tiêu. Vai trò và số suất
+  không được thay đổi sau khi bài đã có đơn, kể cả đơn đã kết thúc.
+- `POST /v1/recruitment-posts/{postId}/close`: đóng bài và các đơn đang chờ
+  trong cùng giao dịch. Gửi lại yêu cầu đóng thủ công trả trạng thái hiện tại.
+
+Chỉ trưởng đội hiện tại được thực hiện. Số suất mới phải nằm trong hạn mức
+của đội sau khi tính thành viên hiện tại và các bài còn tuyển khác.
+Bài hết hạn không thể sửa hoặc đóng thủ công; API xử lý hết hạn cùng các đơn
+liên quan rồi trả `409 POST_NOT_OPEN`.
+
+Ví dụ sửa bài Nova bằng tài khoản trưởng đội trong DB:
+
+```bash
+curl -X PATCH -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"description":"Cập nhật nội dung tuyển thành viên."}' \
+  'http://localhost:4000/v1/recruitment-posts/b1000000-0000-4000-8000-000000000002'
+```
+
+Các thao tác này thay đổi dữ liệu; thử trên DB local/test.
+Swagger tại `/api-docs` mô tả đầy đủ payload và response quản lý bài.
+
 ## Schema, OpenAPI và kiểm thử
 
 - [Hợp đồng API MVP v1](openapi/MVP-CONTRACT.md) ghi các endpoint, quyền và ca nghiệm thu theo nghiệp vụ đã chốt. [OpenAPI YAML của MVP](openapi/mvp-v1.yaml)
@@ -95,7 +142,8 @@ Chi tiết tham số và response nằm trong Swagger tại `/api-docs`.
 - `npm run contracts:check` kiểm tra contract MVP và bản OpenAPI xuất từ controller NestJS. Commit `openapi/openapi.json` và types sinh trong `openapi/generated/`. `npm run contracts:sync` cập nhật cả `mvp-v1.d.ts` và `core-api.d.ts` bên mobile.
 - Trần Nguyễn Kim Hoàng phụ trách module hồ sơ/CV, cuộc thi và admin, tuyển đội/ứng tuyển. Trương Hữu Quốc phụ trách Prisma, migrations, seed, chat và thông báo. Trần Nhật Bảo Anh phụ trách OpenAPI, nền tảng OAuth và tích hợp. [Phân công Assignment 3](https://github.com/Multition/multition-docs/blob/main/development/assignment-3-handoff.md)
 - Chạy `npm run typecheck`, `npm test` và `npm run build`. Đặt `DATABASE_URL` trỏ vào database test để chạy kiểm tra readiness. CI tự cấp một PostgreSQL test riêng.
-- `test/competitions.test.ts` và `test/recruitment-posts.test.ts` kiểm tra API qua HTTP với PostgreSQL thật, chỉ giả lập bộ xác minh token. Mỗi file test tạo DB tạm, chạy migration và seed rồi dọn DB khi kết thúc, không ghi fixture vào DB dev. Tài khoản DB chạy test cần quyền `CREATE DATABASE`.
+- `test/competitions.test.ts`, `test/recruitment-posts.test.ts`, `test/recruitment-post-publication.test.ts` và `test/recruitment-post-management.test.ts` kiểm tra API qua HTTP với PostgreSQL thật, chỉ giả lập bộ xác minh token. Mỗi file test tạo DB tạm, chạy migration và seed rồi dọn DB khi kết thúc, không ghi fixture vào DB dev. Tài khoản DB chạy test cần quyền `CREATE DATABASE`.
+- Khi chạy cả bộ kiểm thử trên DB test mới, chạy `npm run db:migrate:prod` và `npm run db:seed` trước `npm test`; một số test nền dùng dữ liệu demo có sẵn. Không trỏ quy trình chuẩn bị DB test vào DB phát triển.
 
 ## Phát hành API
 

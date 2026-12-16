@@ -1,21 +1,9 @@
 import { Transform } from 'class-transformer';
-import { IsIn, IsOptional, IsString, IsUUID, ValidateBy, ValidateIf } from 'class-validator';
+import { IsIn, IsOptional, IsString, IsUUID, ValidateIf } from 'class-validator';
+
+import { HasCodePointLength } from '../http/code-point-length.js';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
-
-/**
- * Độ dài tính theo code point như `VARCHAR(n)` của PostgreSQL và `maxLength` của JSON Schema.
- * `@Length` của class-validator bỏ qua variation selector (U+FE0F trong ❤️), nên chuỗi quá cột vẫn lọt qua.
- */
-export function HasCodePointLength(min: number, max: number) {
-  return ValidateBy({
-    name: 'hasCodePointLength',
-    validator: {
-      validate: (value: unknown) => typeof value === 'string' && [...value].length >= min && [...value].length <= max,
-      defaultMessage: (args) => `${args?.property ?? "text"} must contain ${min} to ${max} characters.`,
-    },
-  });
-}
 
 /** `cursor` và `limit` được `createCursorPage` kiểm tra; khai báo ở đây để whitelist không chặn. */
 export class PageQuery {
