@@ -1,6 +1,6 @@
 # Multition API
 
-Backend NestJS trên Express adapter, Node.js 24, TypeScript và Prisma ORM 7. Compose dùng PostgreSQL 18 cho local. Swagger mô tả các route health, readiness, lấy hồ sơ phiên hiện tại, đọc cuộc thi và bài tuyển.
+Backend NestJS trên Express adapter, Node.js 24, TypeScript và Prisma ORM 7. Compose dùng PostgreSQL 18 cho local. Swagger mô tả các route health, readiness, hồ sơ/onboarding, cuộc thi, đội, bài tuyển, ứng tuyển, chat và thông báo đã hiện thực.
 
 Xem [AGENTS.md](AGENTS.md) khi bắt đầu issue với agent.
 
@@ -34,7 +34,41 @@ Cách dựng DB trống, bảng ràng buộc và ID demo nằm ở [prisma/SEED.
 - Đặt `SUPABASE_URL` là URL HTTPS của project. NestJS lấy khóa công khai tại `/auth/v1/.well-known/jwks.json` và kiểm tra chữ ký `ES256` hoặc `RS256`, issuer, audience `authenticated`, thời hạn và subject. [Supabase signing keys](https://supabase.com/docs/guides/auth/signing-keys)
 - `ADMIN_USER_IDS` nhận danh sách UUID `sub` phân tách bằng dấu phẩy. Để trống nếu môi trường chưa có người quản trị.
 - Module chứa endpoint cần đăng nhập import `AuthModule`, đặt `@UseGuards(SupabaseAuthGuard)` và đọc `req.auth` từ `AuthenticatedRequest`. Controller quản trị kiểm tra `req.auth.canModerateCompetitions`; các quyền còn lại do service nghiệp vụ quyết định.
-- `GET /v1/me` lấy hồ sơ và metadata CV hiện hành theo `sub` đã xác minh. Nếu chưa onboarding, response có `profile: null` và `cv: null`. `PUT /v1/me/profile` khi được triển khai cũng chỉ cần `SupabaseAuthGuard` để tài khoản mới lưu hồ sơ được.
+- `GET /v1/me` lấy hồ sơ và metadata CV hiện hành theo `sub` đã xác minh. Nếu chưa onboarding, response có `profile: null` và `cv: null`. `PUT /v1/me/profile` chỉ cần `SupabaseAuthGuard` để tài khoản mới lưu hồ sơ được.
+
+## API hồ sơ và onboarding
+
+- `PUT /v1/me/profile`: tạo hồ sơ bằng `sub` của người gọi, hoặc thay thế toàn bộ
+  phần hồ sơ editable. Tạo lần đầu trả `201`, cập nhật trả `200`; không cần
+  `Idempotency-Key`. Hai yêu cầu đầu tiên đồng thời chỉ tạo một hồ sơ.
+- `GET /v1/profiles/{userId}`: đọc hồ sơ năng lực của một thành viên theo UUID,
+  yêu cầu người gọi đã hoàn tất onboarding. Không có hồ sơ trả `404`; ID sai
+  định dạng trả `400`.
+
+Payload ghi phải có đủ `displayName`, `school`, `bio`, `desiredRole`,
+`availability`, `goal`, `skills`, `interests` và `evidence`. Chỉ tên hiển thị
+là nội dung tối thiểu để onboarding; các trường nullable gửi `null`, các danh
+sách có thể gửi `[]`. Chuỗi được trim trước validation. Kỹ năng không trùng
+nhau, tối đa 12 mục; minh chứng tối đa 8 mục với URL HTTPS. Lịch rảnh phải có
+đủ mode và khoảng giờ từ 0 đến 168, tối thiểu không vượt tối đa.
+
+Hồ sơ và các danh sách được thay thế trong cùng transaction; thứ tự kỹ năng
+và minh chứng được giữ lại. Cập nhật hồ sơ không đổi avatar, CV hoặc consent.
+`GET /v1/me` và API hồ sơ thành viên dùng chung mapper, đọc một snapshot nhất quán.
+Hồ sơ thành viên không trả email, auth claims hoặc metadata CV riêng tư.
+
+```bash
+curl -X PUT -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"displayName":"Nguyễn An","school":null,"bio":null,"desiredRole":null,"availability":null,"goal":null,"skills":[],"interests":[],"evidence":[]}' \
+  'http://localhost:4000/v1/me/profile'
+```
+
+Ví dụ PUT thay đổi hồ sơ của tài khoản đang đăng nhập; thử trên tài khoản local/test.
+Swagger tại `/api-docs` mô tả đầy đủ payload và response. Kiểm thử riêng bằng
+`npm test -- test/profiles.test.ts` với `DATABASE_URL` local/test và quyền
+`CREATE DATABASE`; file test tự tạo DB riêng, chạy migration và seed rồi dọn DB
+sau khi kết thúc, chỉ giả lập bộ xác minh token.
 
 ## Dùng chung cho endpoint MVP
 
