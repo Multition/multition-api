@@ -70,6 +70,123 @@ Swagger tại `/api-docs` mô tả đầy đủ payload và response. Kiểm th�
 `CREATE DATABASE`; file test tự tạo DB riêng, chạy migration và seed rồi dọn DB
 sau khi kết thúc, chỉ giả lập bộ xác minh token.
 
+## CV riêng tư trên R2
+
+Các endpoint yêu cầu access token và hồ sơ hoàn tất:
+
+| Endpoint | Hành vi |
+| --- | --- |
+| `PUT /v1/me/cv` | Upload một PDF hoặc thay CV hiện hành. |
+| `DELETE /v1/me/cv/{cvId}` | Gỡ đúng phiên bản thuộc người gọi; trả `204`, kể cả ID không còn hiện hành. |
+| `POST /v1/me/cv/download-link` | Cấp link GET cho CV hiện hành của chính mình. |
+| `PUT /v1/applications/{applicationId}/cv-sharing` | Chủ đơn gửi `{"cvId":"..."}` để chia sẻ hoặc `{"cvId":null}` để thu hồi. |
+| `POST /v1/applications/{applicationId}/cv-download-link` | Kiểm tra lại quyền và cấp link tới file đang chia sẻ cho đơn. |
+
+### Cấu hình và upload
+
+Đặt đủ `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID` và `R2_SECRET_ACCESS_KEY`
+trong môi trường backend theo `.env.example`. Bucket phải private; credential
+giới hạn trong bucket với quyền đọc/ghi/xóa object. Khi chạy API bằng container,
+phải truyền bốn biến vào container; file `.env` trên host không tự được Compose
+chuyển vào. Không đưa credential lên Git hoặc gửi vào request từ mobile.
+
+`StorageModule` export `R2StorageService` để các module dùng chung một S3 client
+với endpoint R2 và credential tĩnh. Cấu hình được kiểm tra khi storage được dùng;
+thiếu/sai cấu hình trả `503 SERVICE_UNAVAILABLE` cho thao tác cần storage, không
+chặn các API khác khởi động. Không tự tạo bucket hoặc thay cấu hình Cloudflare.
+
+Upload dùng multipart với đúng một phần `file`, MIME `application/pdf`,
+không rỗng và tối đa **5.000.000 byte**. API nhận dạng PDF từ bytes; đây không
+phải kiểm định toàn bộ cấu trúc PDF hoặc quét mã độc. Tên file được giữ riêng
+trong metadata, tối đa 255 ký tự theo cột DB; object key chỉ chứa các UUID,
+không dùng tên file. Không yêu cầu phần mở rộng `.pdf` nếu nội dung và MIME đúng.
+
+```bash
+curl -X PUT -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H "Idempotency-Key: $UPLOAD_KEY" \
+  -F 'file=@synthetic.pdf;type=application/pdf' \
+  'http://localhost:4000/v1/me/cv'
+```
+
+Mỗi hành động upload dùng một UUID `UPLOAD_KEY`. Lần tạo CV hiện hành trả `201`;
+thay CV trả `200`. Retry cùng key, tên file và bytes trả `200` nếu phiên bản đó
+còn hiện hành, không upload lại; sau khi thay/gỡ trả `409 CV_NOT_CURRENT`.
+Đổi tên hoặc bytes nhưng giữ key trả `409 IDEMPOTENCY_KEY_REUSED`.
+Hai request cùng key có thể tạo hai object tạm, nhưng chỉ công nhận một kết quả
+DB; object thừa được dọn nếu xác định an toàn.
+
+### Vòng đời, consent và quyền tải
+
+Upload R2 nằm ngoài transaction. Sau khi upload thành công, transaction khóa
+profile rồi CV để retire phiên bản cũ, tạo metadata mới và ghi kết quả idempotency
+cùng nhau. Upload lỗi hoặc DB rollback không thay CV/consent đang có.
+API chỉ thử xóa file cũ sau khi commit; lỗi cleanup không đảo ngược CV mới.
+
+Thay/gỡ CV thu hồi hiệu lực mọi chia sẻ tới phiên bản cũ bằng `retiredAt`.
+`application.cvId` có thể giữ tham chiếu lịch sử, nhưng `cvShared` và quyền cấp
+link đều kiểm tra CV chưa retired. Không kích hoạt lại ID cũ hoặc tự chia sẻ CV
+mới. Thu hồi riêng một đơn đặt `cvId = null`, không tác động các đơn khác.
+Chỉ sửa consent của đơn đang chờ trên bài còn tuyển; xử lý hết hạn dùng lại
+giao dịch và notification writer hiện có.
+
+Chủ đơn được mở file đang chia sẻ còn hiệu lực. Trưởng đội hiện tại chỉ được
+cấp link khi đơn `PENDING`, bài còn mở/chưa hết hạn và consent còn hiệu lực.
+Không có CV hoặc không có quyền tải trả `404`. Link GET có chữ ký tối đa
+120 giây và `expiresAt` khớp thời điểm ký. Thu hồi chặn cấp link mới; link
+đã cấp có thể dùng tới khi hết hạn nếu object vẫn còn tồn tại. Không đưa URL ký,
+token, tên file hoặc nội dung CV vào log, notification hay cache lâu dài.
+
+### Cleanup và phục hồi sau lỗi
+
+Khi kết quả commit không rõ, API lấy lại khóa profile và kiểm tra metadata
+trước khi dọn candidate. Nếu DB không kiểm tra được, giữ object và ghi cảnh báo
+chỉ chứa `cvId`; không xóa file chỉ vì transaction báo lỗi. Gửi lại DELETE ID
+retired của chính mình có thể thử dọn lại object đã xóa thất bại.
+
+Tiến trình chết giữa upload và ghi DB có thể để lại object không có metadata.
+Không có worker dọn tự động. Công cụ đối soát chỉ xét key hợp lệ trong namespace
+`cv/`, giữ file hiện hành và giữ nguyên metadata retired:
+
+```bash
+# Chỉ báo số lượng; không xóa object.
+node --import tsx scripts/reconcile-cv-storage.ts
+```
+
+Trước khi chạy apply:
+
+1. Xác nhận `DATABASE_URL` và bucket R2 thuộc **cùng môi trường**. DB test/dev
+   không được dùng để kết luận object trên bucket production là orphan.
+2. Dừng mọi API replica/job có thể ghi CV, rồi đợi request đang chạy kết thúc.
+3. Review dry-run và duyệt phạm vi xóa trước khi tiếp tục. Cờ `--writes-paused`
+   là xác nhận của người vận hành, không tự dừng hoặc kiểm tra các tiến trình.
+4. Chạy apply trong môi trường bảo trì:
+
+```bash
+node --import tsx scripts/reconcile-cv-storage.ts --apply --writes-paused
+```
+
+Không chạy apply khi upload vẫn hoạt động; object chưa có metadata có thể là
+upload đang chạy. Lỗi đọc DB dừng quy trình, không xóa object chưa xác minh.
+Lỗi xóa được đếm trong `failed` và trả exit code khác 0 để thử lại sau.
+
+### Kiểm chứng tích hợp
+
+`test/cv.test.ts` dùng HTTP, PostgreSQL riêng với migration/seed và storage giả
+để kiểm tra retry, rollback, consent, quyền và concurrency. `test/r2-storage.test.ts`
+kiểm tra cấu hình/lời gọi SDK; `test/idempotency-preflight.test.ts` kiểm tra phần
+mở rộng helper dùng chung.
+
+Test R2 thật chỉ chạy khi chủ động bật cờ, dùng PDF tổng hợp và DB test riêng,
+chỉ dọn namespace của tài khoản test ngẫu nhiên:
+
+```bash
+RUN_R2_CV_TEST=true npm test -- test/cv-r2.test.ts
+```
+
+Không dùng CV thật. Kiểm tra truy cập không ký qua S3 endpoint không thay thế
+việc xác nhận **Public Development URL** tắt và **Custom Domains** không public
+trong Cloudflare Dashboard; xem `multition-infra/storage/r2.md`.
+
 ## Dùng chung cho endpoint MVP
 
 - **Lỗi HTTP.** Dùng [`ApiProblem`](src/http/api-problem.ts) với mã nghiệp vụ trong OpenAPI. Bộ lọc chuyển lỗi của `/v1` sang `application/problem+json`, dùng chung ID với header `X-Request-ID`. Dùng `ParseUUIDPipe` cho ID trên đường dẫn để trả `400 INVALID_REQUEST`. DTO không đạt validation trả `422 VALIDATION_FAILED` cùng đường dẫn trường như `post.closesAt`.
@@ -260,7 +377,7 @@ quyền chia sẻ. Response không chứa khóa lưu trữ hoặc metadata tệp
 `cvShared` phản ánh consent với tệp còn hiệu lực; `canDownloadCv` xét thêm người
 đọc và trạng thái đơn/bài. Chủ đơn có thể truy cập CV đã chia sẻ còn hiệu lực,
 còn trưởng đội chỉ được khi đơn đang chờ và bài còn tuyển.
-API upload, thay/gỡ CV, thay consent và cấp link R2 chưa được hiện thực ở đây.
+API upload, thay/gỡ CV, thay consent và cấp link R2 được mô tả ở mục CV riêng tư.
 
 Để thử bằng dữ liệu demo, dùng Giang nộp đơn không CV vào bài
 `b1000000-0000-4000-8000-000000000003`; Hà là trưởng đội nhận đơn.

@@ -1123,8 +1123,8 @@ describe.runIf(Boolean(databaseUrl))('application submission and tracking over H
       'withdrawApplication',
     );
     expect(
-      response.body.paths['/v1/applications/{applicationId}/cv-download-link'],
-    ).toBeUndefined();
+      response.body.paths['/v1/applications/{applicationId}/cv-download-link'].post.operationId,
+    ).toBe('createApplicationCvDownloadLink');
     expect(response.body.paths['/v1/notifications'].get.operationId).toBe('listNotifications');
     expect(response.body.paths['/v1/admin/competitions/{competitionId}'].patch.operationId).toBe(
       'resolveCompetitionReview',
