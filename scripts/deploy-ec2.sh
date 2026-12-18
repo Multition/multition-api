@@ -18,6 +18,12 @@ flock -w 30 9
 test -r /etc/multition/api.env
 test -r /etc/multition/migrate.env
 
+database_ca=/etc/multition/supabase-ca.crt
+database_mount=()
+if [[ -r "$database_ca" ]]; then
+  database_mount=(--mount "type=bind,source=$database_ca,target=$database_ca,readonly")
+fi
+
 current_image=$(docker container inspect --format '{{.Config.Image}}' "$current" 2>/dev/null || true)
 if [[ "$current_image" == "$runtime_image" ]]; then
   bash "$script_dir/check-api.sh" 'http://127.0.0.1:4000' "$revision"
@@ -55,7 +61,8 @@ docker pull "$runtime_image"
 docker pull "$migration_image"
 image_revision=$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$runtime_image")
 [[ "$image_revision" == "$revision" ]]
-docker run --rm --env-file /etc/multition/migrate.env --env NODE_ENV=production "$migration_image"
+docker run --rm --env-file /etc/multition/migrate.env --env NODE_ENV=production \
+  "${database_mount[@]}" "$migration_image"
 
 if docker container inspect "$current" >/dev/null 2>&1; then
   if docker container inspect "$previous" >/dev/null 2>&1; then
@@ -69,6 +76,7 @@ fi
 swapping=true
 docker run -d --name "$current" --init --restart unless-stopped \
   --publish 127.0.0.1:4000:4000 --env-file /etc/multition/api.env \
+  "${database_mount[@]}" \
   --env NODE_ENV=production --env PORT=4000 \
   --log-driver json-file --log-opt max-size=10m --log-opt max-file=3 \
   "$runtime_image" >/dev/null
