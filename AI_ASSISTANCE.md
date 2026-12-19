@@ -78,3 +78,5 @@ Hoàng thiết kế tách storage dùng chung, upload ngoài transaction, tái k
 Codex bổ sung cách gắn CA Supabase chỉ đọc trong `scripts/deploy-ec2.sh` và ghi cấu hình TLS riêng cho runtime và migration. Kiểm chứng cục bộ bằng hai Docker image của dự án với PostgreSQL yêu cầu TLS. Prisma áp dụng hai migration, node-postgres thực thi truy vấn trên kết nối TLS và Prisma từ chối hostname sai. Bảo Anh phụ trách cấu hình Supabase và rà kết quả phát hành trên EC2.
 
 Codex bổ sung migration bảo vệ các bảng nghiệp vụ, quyền thực thi hàm tìm kiếm và ca kiểm tra RLS. Bảo Anh cấu hình thông tin kết nối PostgreSQL qua AWS Parameter Store. Quyền truy cập nghiệp vụ tiếp tục được kiểm tra ở NestJS khi dùng kết nối PostgreSQL trực tiếp.
+
+Codex cập nhật script phát hành EC2 để nạp lại cấu hình container khi file môi trường hoặc CA thay đổi. Bảo Anh quản lý thông tin xác thực R2 theo phạm vi bucket riêng của Multition.
