@@ -45,6 +45,16 @@ describe.runIf(Boolean(url))('database schema and demo seed', () => {
     await prisma?.$disconnect();
   });
 
+  it('keeps migration-created tables behind the application database connection', async () => {
+    const protectedTables = ['user_profile', 'cv_document', 'application', 'message', '_prisma_migrations'];
+    const { rows } = await db.query<{ tablename: string; rowsecurity: boolean }>(
+      'SELECT tablename, rowsecurity FROM pg_tables WHERE schemaname = current_schema() AND tablename = ANY($1::name[])',
+      [protectedTables],
+    );
+    expect(rows).toHaveLength(protectedTables.length);
+    expect(rows.filter((table) => !table.rowsecurity).map((table) => table.tablename)).toEqual([]);
+  });
+
   describe('seed', () => {
     it('is repeatable with stable IDs', async () => {
       const before = await prisma.recruitmentPost.findMany({ select: { id: true }, orderBy: { id: 'asc' } });
