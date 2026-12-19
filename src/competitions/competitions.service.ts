@@ -17,6 +17,7 @@ type Competition = components['schemas']['Competition'];
 type CompetitionPage = components['schemas']['CompetitionPage'];
 
 const positionSchema = z.strictObject({
+  asOf: z.iso.datetime(),
   deadline: z.iso.datetime().nullable(),
   id: z.uuid(),
 });
@@ -37,6 +38,13 @@ export class CompetitionsService {
       },
       positionSchema,
     );
+    // Keep the cutoff fixed until the client starts a new list.
+    const asOf = page.after ? new Date(page.after.asOf) : new Date();
+    const priority = Prisma.sql`CASE
+      WHEN registration_deadline_at > ${asOf} THEN 0
+      WHEN registration_deadline_at IS NULL THEN 1
+      ELSE 2
+    END`;
     const conditions = [Prisma.sql`verification_status = 'VERIFIED'`];
 
     if (query.category !== undefined) {
@@ -55,21 +63,15 @@ export class CompetitionsService {
       )`);
     }
 
-    if (page.after !== undefined) {
+    if (page.after) {
       const { deadline, id } = page.after;
-      if (deadline === null) {
-        conditions.push(Prisma.sql`(
-          registration_deadline_at IS NULL AND competition_id > ${id}::uuid
-        )`);
-      } else {
-        const afterDeadline = new Date(deadline);
-        // Unknown deadlines follow all dated rows and are ordered by ID themselves.
-        conditions.push(Prisma.sql`(
-          registration_deadline_at > ${afterDeadline}
-          OR (registration_deadline_at = ${afterDeadline} AND competition_id > ${id}::uuid)
-          OR registration_deadline_at IS NULL
-        )`);
-      }
+      const afterDeadline = deadline === null ? null : new Date(deadline);
+      const afterPriority = afterDeadline === null ? 1 : afterDeadline > asOf ? 0 : 2;
+      conditions.push(Prisma.sql`(
+        ${priority}, COALESCE(registration_deadline_at, '-infinity'::timestamptz), competition_id
+      ) > (
+        ${afterPriority}::int, COALESCE(${afterDeadline}::timestamptz, '-infinity'::timestamptz), ${id}::uuid
+      )`);
     }
 
     const records = await this.database.$queryRaw<CompetitionSummaryRecord[]>(Prisma.sql`
@@ -82,10 +84,11 @@ export class CompetitionsService {
              registration_deadline_at AS "registrationDeadlineAt", featured
         FROM competition
        WHERE ${Prisma.join(conditions, ' AND ')}
-       ORDER BY registration_deadline_at ASC NULLS LAST, competition_id ASC
+       ORDER BY ${priority}, registration_deadline_at ASC NULLS LAST, competition_id ASC
        LIMIT ${page.take}
     `);
     const result = page.finish(records, (record) => ({
+      asOf: asOf.toISOString(),
       deadline: record.registrationDeadlineAt?.toISOString() ?? null,
       id: record.id,
     }));

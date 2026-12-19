@@ -23,9 +23,9 @@ const expectedOrder = [
   fixtureIds[0],
   fixtureIds[1],
   fixtureIds[2],
-  fixtureIds[5],
   fixtureIds[3],
   fixtureIds[4],
+  fixtureIds[5],
 ];
 const unprofiledUserId = randomUUID();
 
@@ -86,7 +86,7 @@ describe.runIf(Boolean(databaseUrl))('competition discovery over HTTP', () => {
       '2030-01-02T00:00:00Z',
       null,
       null,
-      '2030-01-03T00:00:00Z',
+      '2000-01-03T00:00:00Z',
     ];
     await database.competition.createMany({
       data: fixtureIds.map((id, index) => ({
@@ -201,7 +201,7 @@ describe.runIf(Boolean(databaseUrl))('competition discovery over HTTP', () => {
     await get().query({ limit: 50 }).expect(200);
   });
 
-  it('pages by deadline then ID, including equal and multiple unknown deadlines', async () => {
+  it('pages across open, undated, and expired competitions with stable deadline and ID ordering', async () => {
     let cursor: string | undefined;
     const ids: string[] = [];
     for (let index = 0; index < expectedOrder.length; index += 1) {
