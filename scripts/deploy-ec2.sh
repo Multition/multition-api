@@ -20,12 +20,16 @@ test -r /etc/multition/migrate.env
 
 database_ca=/etc/multition/supabase-ca.crt
 database_mount=()
+config_files=(/etc/multition/api.env /etc/multition/migrate.env)
 if [[ -r "$database_ca" ]]; then
   database_mount=(--mount "type=bind,source=$database_ca,target=$database_ca,readonly")
+  config_files+=("$database_ca")
 fi
 
-current_image=$(docker container inspect --format '{{.Config.Image}}' "$current" 2>/dev/null || true)
-if [[ "$current_image" == "$runtime_image" ]]; then
+# Use file metadata so the Docker label does not depend on the contents of secrets.
+config_revision=$(stat -c '%n:%d:%i:%y:%z' "${config_files[@]}" | sha256sum | cut -d ' ' -f1)
+current_release=$(docker container inspect --format '{{.Config.Image}} {{index .Config.Labels "com.multition.config-revision"}}' "$current" 2>/dev/null || true)
+if [[ "$current_release" == "$runtime_image $config_revision" ]]; then
   bash "$script_dir/check-api.sh" 'http://127.0.0.1:4000' "$revision"
   bash "$script_dir/check-api.sh" "$public_url" "$revision"
   echo "Release $revision is already running and passed checks."
@@ -77,6 +81,7 @@ swapping=true
 docker run -d --name "$current" --init --restart unless-stopped \
   --publish 127.0.0.1:4000:4000 --env-file /etc/multition/api.env \
   "${database_mount[@]}" \
+  --label "com.multition.config-revision=$config_revision" \
   --env NODE_ENV=production --env PORT=4000 \
   --log-driver json-file --log-opt max-size=10m --log-opt max-file=3 \
   "$runtime_image" >/dev/null
