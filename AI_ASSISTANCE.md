@@ -80,3 +80,5 @@ Codex bổ sung cách gắn CA Supabase chỉ đọc trong `scripts/deploy-ec2.s
 Codex bổ sung migration bảo vệ các bảng nghiệp vụ, quyền thực thi hàm tìm kiếm và ca kiểm tra RLS. Bảo Anh cấu hình thông tin kết nối PostgreSQL qua AWS Parameter Store. Quyền truy cập nghiệp vụ tiếp tục được kiểm tra ở NestJS khi dùng kết nối PostgreSQL trực tiếp.
 
 Codex cập nhật script phát hành EC2 để nạp lại cấu hình container khi file môi trường hoặc CA thay đổi. Bảo Anh quản lý thông tin xác thực R2 theo phạm vi bucket riêng của Multition.
+
+Codex hỗ trợ ưu tiên các cuộc thi còn hạn trong danh mục và giữ cùng mốc thời gian giữa các trang của một lần tải. Ca kiểm thử HTTP kiểm tra thứ tự của cuộc thi còn hạn, chưa công bố hạn và đã hết hạn trên PostgreSQL local.

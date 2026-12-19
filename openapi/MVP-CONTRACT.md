@@ -61,6 +61,7 @@
 2. **Search.** Hai tab **Đội đang tuyển** và **Cuộc thi** dùng `q` trên endpoint tương ứng. Đổi tab do người dùng chủ động. Thanh tìm cố định khi cuộn. `q` khớp chuỗi con, bỏ phân biệt hoa thường và dấu tiếng Việt, gồm `đ` và `d`. Phạm vi khớp gồm tên cuộc thi và ban tổ chức ở tab **Cuộc thi**, tên đội, vai trò, kỹ năng và tên cuộc thi ở tab **Đội đang tuyển**.
 3. **Hiển thị.** Danh mục cuộc thi, chi tiết cuộc thi và gợi ý khi đăng bài lấy các bản ghi `VERIFIED`. Cuộc thi `PENDING_VERIFICATION` xuất hiện dưới dạng thông tin đính kèm trên bài tuyển hoặc đơn liên quan. Search vẫn trả về các bài tuyển còn mở của cuộc thi đó ở tab **Đội đang tuyển**. Khi tra bằng ID cuộc thi chưa xác minh qua endpoint danh mục hoặc danh sách đội theo cuộc thi, API trả `404`.
 4. **Ngày và địa điểm.** `locationLabel` ghi địa điểm hoặc phạm vi do nguồn chính thức công bố. `registrationDeadlineAt` là hạn đăng ký cuộc thi. `closesAt` là hạn nhận đơn tìm đội.
+5. **Thứ tự cuộc thi.** Danh mục ưu tiên cuộc thi còn hạn, rồi đến cuộc thi chưa công bố hạn và cuộc thi đã hết hạn. Trong từng nhóm, sắp theo hạn tăng dần và ID để phân trang ổn định. Mốc xác định còn hạn được giữ nguyên trong các trang của cùng một lần tải.
 
 ### Đề xuất và xác minh cuộc thi
 
