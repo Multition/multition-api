@@ -34,6 +34,7 @@ export const applicationSchema: SchemaObject = {
     'canDownloadCv',
     'createdAt',
     'resolvedAt',
+    'membershipEndedAt',
   ],
   properties: {
     id: uuid,
@@ -69,6 +70,7 @@ export const applicationSchema: SchemaObject = {
     },
     createdAt: timestamp,
     resolvedAt: { type: ['string', 'null'], format: 'date-time', pattern: 'Z$' },
+    membershipEndedAt: { type: ['string', 'null'], format: 'date-time', pattern: 'Z$' },
   },
 };
 

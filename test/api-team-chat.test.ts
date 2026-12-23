@@ -60,6 +60,24 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('team chat API', () => {
     expect(await messageNotifications(m1, messageId)).toBe(0);
   });
 
+  it('counts unread conversations once and keeps later messages unread until opened', async () => {
+    const { fixture, lead, members: [reader] } = await newTeam(1) as { fixture: TeamFixture; lead: string; members: [string] };
+    const first = await send(lead, fixture.conversationId, 'Tin đầu tiên');
+    await sleep(5);
+    const second = await send(lead, fixture.conversationId, 'Tin thứ hai');
+    const chatRequest = await api.as(outsider).post('/v1/chat-requests', { recipientId: reader, text: 'Xin chào' }, randomUUID());
+    expect([first.status, second.status, chatRequest.status]).toEqual([201, 201, 201]);
+    const unread = () => api.as(reader).get('/v1/conversations/unread');
+    const read = (messageId: string) => api.as(reader).patch(`/v1/conversations/${fixture.conversationId}/read`, { messageId });
+    expect((await unread()).body).toEqual({ conversationIds: [fixture.conversationId], requestIds: [chatRequest.body.id] });
+    expect((await read(first.body.id)).status).toBe(204);
+    expect((await unread()).body.conversationIds).toEqual([fixture.conversationId]);
+    expect((await read(second.body.id)).status).toBe(204);
+    expect((await unread()).body).toEqual({ conversationIds: [], requestIds: [chatRequest.body.id] });
+    expect((await api.as(reader).patch(`/v1/chat-requests/${chatRequest.body.id}/read`)).status).toBe(204);
+    expect((await unread()).body).toEqual({ conversationIds: [], requestIds: [] });
+  });
+
   it('lets a newly accepted member read earlier history', async () => {
     const { fixture, lead } = await newTeam(1);
     const earlier = await send(lead, fixture.conversationId, 'Tin trước khi có người mới');

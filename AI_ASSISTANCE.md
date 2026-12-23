@@ -1,5 +1,7 @@
 # Khai báo hỗ trợ AI
 
+Sau phản hồi khi thử APK 0.1.2, Codex hỗ trợ cập nhật hợp đồng, migration và ca hồi quy cho thông báo bị loại, nộp đơn lại, số hội thoại chưa đọc và xóa thông báo. Các ca HTTP dùng dữ liệu kiểm thử trên PostgreSQL local. Bảo Anh phụ trách review quy tắc tuyển và kiểm chứng bản phát hành tiếp theo.
+
 Codex đã đề xuất kiến trúc NestJS và tạo bản đầu của scaffold, cấu hình Prisma, OpenAPI và kiểm thử nền. Phạm vi hiện tại gồm `src/`, `prisma/`, `scripts/export-openapi.ts`, `test/app.test.ts` và `.github/workflows/ci.yml`. Codex từng hỗ trợ soạn cấu hình cloud của phương án trước, hiện đã được thay bằng kế hoạch EC2.
 
 Trong đợt bàn giao Assignment 3, Codex soạn phần cập nhật Home, Search và xác minh cuộc thi trong `openapi/mvp-v1.yaml`, `openapi/MVP-CONTRACT.md` và lệnh sinh/đồng bộ types. Nghiệp vụ dựa trên quyết định của nhóm và prototype Figma. Bảo Anh phụ trách duyệt contract và xác nhận bằng kiểm tra OpenAPI, TypeScript và response thực tế theo từng luồng.

@@ -344,8 +344,8 @@ describe.runIf(Boolean(databaseUrl))('competition moderation over HTTP', () => {
     expect(
       (await database.recruitmentPost.findUniqueOrThrow({ where: { id: postIds[0]! } })).status,
     ).toBe('OPEN');
-    const expired = await database.application.findUniqueOrThrow({
-      where: { postId_applicantId: { postId: postIds[2]!, applicantId: ID.users.chi } },
+    const expired = await database.application.findFirstOrThrow({
+      where: { postId: postIds[2]!, applicantId: ID.users.chi },
     });
     expect(expired).toMatchObject({
       status: 'CLOSED',
@@ -751,8 +751,8 @@ describe.runIf(Boolean(databaseUrl))('competition moderation over HTTP', () => {
       await lock.query('COMMIT');
       expect((await pending).status).toBe(200);
       expect(
-        await database.application.findUniqueOrThrow({
-          where: { postId_applicantId: { postId: postIds[0]!, applicantId: ID.users.an } },
+        await database.application.findFirstOrThrow({
+          where: { postId: postIds[0]!, applicantId: ID.users.an },
         }),
       ).toMatchObject({ closedReason: 'POST_EXPIRED', resolvedAt: deadline });
     } finally {

@@ -6,7 +6,7 @@ import { createCursorPage } from '../http/cursor-page.js';
 import { IdempotencyService } from '../idempotency/idempotency.service.js';
 import { recordNotifications } from '../notifications/record-notifications.js';
 import { notFound } from './chat-requests.service.js';
-import { findAccessibleConversation, listAccessibleConversations, toConversation } from './conversation-access.js';
+import { accessibleConversationRows, findAccessibleConversation, listAccessibleConversations, toConversation } from './conversation-access.js';
 import type { ListConversationsQuery, PageQuery, SendMessageDto } from './dto.js';
 import { messageInclude, toMessage, type Conversation, type ConversationPage, type Message, type MessagePage } from './mappers.js';
 
@@ -32,6 +32,41 @@ export class ConversationsService {
     const access = await findAccessibleConversation(this.database, conversationId, userId);
     if (!access) throw notFound();
     return toConversation(access);
+  }
+
+  async unread(userId: string): Promise<{ conversationIds: string[]; requestIds: string[] }> {
+    const entries = await this.database.$queryRaw<{ kind: 'CONVERSATION' | 'REQUEST'; id: string }[]>`
+      SELECT DISTINCT 'CONVERSATION' AS kind, m.conversation_id AS id
+      FROM notification n
+      JOIN message m ON m.message_id = n.message_id
+      JOIN (${accessibleConversationRows(userId)}) c ON c.id = m.conversation_id
+      WHERE n.recipient_id = ${userId}::uuid AND n.type = 'MESSAGE_RECEIVED' AND n.read_at IS NULL
+      UNION ALL
+      SELECT 'REQUEST', r.request_id
+      FROM notification n
+      JOIN chat_request r ON r.request_id = n.chat_request_id AND r.recipient_id = n.recipient_id
+      WHERE n.recipient_id = ${userId}::uuid AND n.type = 'CHAT_REQUEST_RECEIVED'
+        AND n.read_at IS NULL AND r.decision IS NULL`;
+    return {
+      conversationIds: entries.filter(({ kind }) => kind === 'CONVERSATION').map(({ id }) => id),
+      requestIds: entries.filter(({ kind }) => kind === 'REQUEST').map(({ id }) => id),
+    };
+  }
+
+  async markRead(userId: string, conversationId: string, messageId: string): Promise<void> {
+    await this.database.$transaction(async (tx) => {
+      const access = await findAccessibleConversation(tx, conversationId, userId, { lock: true });
+      if (!access) throw notFound();
+      const anchor = await tx.message.findFirst({ where: { id: messageId, conversationId }, select: { id: true, createdAt: true } });
+      if (!anchor) throw notFound();
+      await tx.$executeRaw`
+        UPDATE notification n SET read_at = GREATEST(now(), n.created_at)
+        FROM message m
+        WHERE n.message_id = m.message_id AND n.recipient_id = ${userId}::uuid
+          AND n.type = 'MESSAGE_RECEIVED' AND n.read_at IS NULL
+          AND m.conversation_id = ${conversationId}::uuid
+          AND (m.created_at, m.message_id) <= (${anchor.createdAt}::timestamptz, ${anchor.id}::uuid)`;
+    });
   }
 
   async listMessages(userId: string, conversationId: string, query: PageQuery): Promise<MessagePage> {

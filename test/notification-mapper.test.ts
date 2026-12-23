@@ -19,7 +19,7 @@ function row(type: NotificationType, overrides: Partial<NotificationRow> = {}): 
   return {
     id: ids.notification, recipientId: ids.recipient, actorId: ids.actor, type,
     applicationId: null, chatRequestId: null, messageId: null, recruitmentPostId: null,
-    createdAt: new Date('2026-12-16T03:00:00.000Z'), readAt: null,
+    createdAt: new Date('2026-12-16T03:00:00.000Z'), readAt: null, dismissedAt: null,
     actor: { userId: ids.actor, displayName: 'Bình', avatarUrl: null },
     message: null, chatRequest: null,
     ...overrides,
@@ -28,7 +28,7 @@ function row(type: NotificationType, overrides: Partial<NotificationRow> = {}): 
 
 describe('notification target', () => {
   it.each([
-    'APPLICATION_SUBMITTED', 'APPLICATION_ACCEPTED', 'APPLICATION_REJECTED', 'APPLICATION_WITHDRAWN', 'APPLICATION_CLOSED',
+    'APPLICATION_SUBMITTED', 'APPLICATION_ACCEPTED', 'APPLICATION_REJECTED', 'APPLICATION_WITHDRAWN', 'APPLICATION_CLOSED', 'TEAM_MEMBER_REMOVED',
   ] as const)('opens the application for %s', (type) => {
     expect(toNotificationTarget(row(type, { applicationId: ids.application })))
       .toEqual({ kind: 'APPLICATION', id: ids.application });

@@ -142,6 +142,17 @@ export class ChatRequestsService {
     return toChatRequest(row);
   }
 
+  async markRead(userId: string, id: string): Promise<void> {
+    await this.database.$transaction(async (tx) => {
+      const request = await tx.chatRequest.findFirst({ where: { id, recipientId: userId }, select: { id: true } });
+      if (!request) throw notFound();
+      await tx.$executeRaw`
+        UPDATE notification SET read_at = GREATEST(now(), created_at)
+        WHERE recipient_id = ${userId}::uuid AND chat_request_id = ${id}::uuid
+          AND type = 'CHAT_REQUEST_RECEIVED' AND read_at IS NULL`;
+    });
+  }
+
   /**
    * Người nhận chấp nhận, bỏ qua hoặc chặn. UPDATE có điều kiện `decision IS NULL` giữ khóa dòng nên hai lần bấm
    * đồng thời được xếp hàng: lần sau đọc kết quả đã ghi, cùng quyết định trả 200, khác quyết định trả 409.
@@ -183,9 +194,6 @@ export class ChatRequestsService {
             openingRequestId: id, createdAt: decidedAt,
           },
         });
-        await recordNotifications(tx, [{
-          recipientId: request.senderId, actorId: userId, type: 'CHAT_REQUEST_ACCEPTED', chatRequestId: id,
-        }]);
       }
       return toChatRequest(await tx.chatRequest.findUniqueOrThrow({ where: { id }, include: chatRequestInclude }));
     });

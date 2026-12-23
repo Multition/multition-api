@@ -6,6 +6,7 @@ import { competitionReferenceSelect } from '../recruitment/recruitment-post.mapp
 export const applicationInclude = {
   applicant: { select: userSummarySelect },
   cv: { select: { retiredAt: true } },
+  membership: { select: { endedAt: true } },
   post: {
     select: {
       id: true,
@@ -62,5 +63,6 @@ export function toApplication(
     canDownloadCv: cvShared && (isApplicant || canReviewCv),
     createdAt: record.createdAt.toISOString(),
     resolvedAt: (expired ? post.closesAt : record.resolvedAt)?.toISOString() ?? null,
+    membershipEndedAt: record.membership?.endedAt?.toISOString() ?? null,
   };
 }

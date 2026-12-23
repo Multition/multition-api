@@ -36,7 +36,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('chat request decisions API', 
   const decide = (as: string, id: string, decision: string) =>
     api.as(as).post(`/v1/chat-requests/${id}/decision`, { decision });
 
-  it('accepts once: one conversation, one opening copy and one notification', async () => {
+  it('accepts once and retains the opening message for both participants', async () => {
     await freshTrio();
     const request = (await send(a, b, 'Lời mở đầu')).body;
 
@@ -51,14 +51,18 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('chat request decisions API', 
       senderId: a, text: 'Lời mở đầu', openingRequestId: request.id, createdAt: stored.decidedAt,
     })]);
     const toSender = await api.database.notification.findMany({ where: { recipientId: a } });
-    expect(toSender).toEqual([expect.objectContaining({ type: 'CHAT_REQUEST_ACCEPTED', actorId: b, chatRequestId: request.id })]);
+    expect(toSender).toEqual([]);
 
     const again = await decide(b, request.id, 'ACCEPT');
     expect(again.status).toBe(200);
     expect(again.body.conversationId).toBe(conversationId);
     expect(await api.database.message.count({ where: { conversationId } })).toBe(1);
-    expect(await api.database.notification.count({ where: { recipientId: a } })).toBe(1);
+    expect(await api.database.notification.count({ where: { recipientId: b, type: 'CHAT_REQUEST_RECEIVED' } })).toBe(1);
     expect(await api.database.notification.count({ where: { recipientId: b, type: 'MESSAGE_RECEIVED' } })).toBe(0);
+    const reply = await api.as(b).post(`/v1/conversations/${conversationId}/messages`, { text: 'Chào bạn' }, randomUUID());
+    expect(reply.status).toBe(201);
+    expect((await api.as(a).get(`/v1/conversations/${conversationId}/messages`)).body.items.map(({ text }: { text: string }) => text))
+      .toEqual(['Chào bạn', 'Lời mở đầu']);
   });
 
   it('keeps one conversation when the recipient accepts twice at once', async () => {

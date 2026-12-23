@@ -1,5 +1,5 @@
-import { Body, Controller, Get, Inject, Param, ParseUUIDPipe, Patch, Query, Req, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, ParseUUIDPipe, Patch, Query, Req, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiNoContentResponse, ApiOkResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 
 import { ProfileRequiredGuard } from '../auth/profile-required.guard.js';
 import { SupabaseAuthGuard, type AuthenticatedRequest } from '../auth/supabase-auth.guard.js';
@@ -38,5 +38,15 @@ export class NotificationsController {
     @Body() _body: MarkNotificationReadDto,
   ): Promise<Notification> {
     return this.notifications.markRead(request.auth.userId, notificationId.toLowerCase());
+  }
+
+  @Delete(':notificationId')
+  @HttpCode(204)
+  @ApiOperation({ operationId: 'deleteNotification', summary: 'Remove a notification from the caller’s inbox' })
+  @ApiUuidPath('notificationId')
+  @ApiNoContentResponse({ description: 'Notification removed from the inbox.' })
+  @ApiProblems(400, 403, 404)
+  dismiss(@Req() request: AuthenticatedRequest, @Param('notificationId', ParseUUIDPipe) id: string) {
+    return this.notifications.dismiss(request.auth.userId, id);
   }
 }

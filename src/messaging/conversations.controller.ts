@@ -1,16 +1,16 @@
-import { Body, Controller, Get, Headers, Inject, Param, ParseUUIDPipe, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Get, Headers, HttpCode, Inject, Param, ParseUUIDPipe, Patch, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiNoContentResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 
 import { ProfileRequiredGuard } from '../auth/profile-required.guard.js';
 import { SupabaseAuthGuard, type AuthenticatedRequest } from '../auth/supabase-auth.guard.js';
 import { hashJsonPayload } from '../idempotency/idempotency.service.js';
 import { ConversationsService } from './conversations.service.js';
-import { conversationKinds, ListConversationsQuery, PageQuery, SendMessageDto } from './dto.js';
+import { conversationKinds, ListConversationsQuery, MarkConversationReadDto, PageQuery, SendMessageDto } from './dto.js';
 import type { Conversation, ConversationPage, Message, MessagePage } from './mappers.js';
 import {
   ApiCreatedOrReplayed, ApiEnumQuery, ApiIdempotencyKey, ApiJsonBody, ApiPageQuery, ApiProblems, ApiUuidPath,
-  conversationPageSchema, conversationSchema, messagePageSchema, messageSchema, sendMessageBody,
+  conversationPageSchema, conversationSchema, messagePageSchema, messageSchema, sendMessageBody, uuid,
 } from './swagger.js';
 
 @ApiTags('Messaging')
@@ -28,6 +28,29 @@ export class ConversationsController {
   @ApiProblems(400, 403, 422)
   list(@Req() request: AuthenticatedRequest, @Query() query: ListConversationsQuery): Promise<ConversationPage> {
     return this.conversations.list(request.auth.userId, query);
+  }
+
+  @Get('unread')
+  @ApiOperation({ operationId: 'getMessagingUnread', summary: 'List unread conversations and incoming pending requests' })
+  @ApiOkResponse({ schema: {
+    type: 'object', required: ['conversationIds', 'requestIds'], properties: {
+      conversationIds: { type: 'array', items: uuid }, requestIds: { type: 'array', items: uuid },
+    },
+  } })
+  @ApiProblems(403)
+  unread(@Req() request: AuthenticatedRequest) {
+    return this.conversations.unread(request.auth.userId);
+  }
+
+  @Patch(':conversationId/read')
+  @HttpCode(204)
+  @ApiOperation({ operationId: 'markConversationRead', summary: 'Mark messages through the last displayed message as read' })
+  @ApiUuidPath('conversationId')
+  @ApiJsonBody({ type: 'object', required: ['messageId'], additionalProperties: false, properties: { messageId: uuid } })
+  @ApiNoContentResponse({ description: 'Read state updated.' })
+  @ApiProblems(400, 403, 404, 422)
+  read(@Req() request: AuthenticatedRequest, @Param('conversationId', ParseUUIDPipe) id: string, @Body() body: MarkConversationReadDto) {
+    return this.conversations.markRead(request.auth.userId, id, body.messageId);
   }
 
   @Get(':conversationId')

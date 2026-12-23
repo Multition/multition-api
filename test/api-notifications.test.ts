@@ -49,22 +49,35 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('notifications API', () => {
       const response = await list(ID.users.binh);
       expect(response.status).toBe(200);
       const items = response.body.items as Item[];
-      expect(items.map((item) => item.id)).toEqual([N.binhChatRequest, N.binhGiangSubmitted, N.binhAnSubmitted, N.binhNovaMessage]);
+      expect(items.map((item) => item.id)).toEqual([N.binhChatRequest, N.binhGiangSubmitted, N.binhAnSubmitted]);
       expect(response.body).toMatchObject({ unreadCount: 1, nextCursor: null });
       expect(byId(items, N.binhAnSubmitted)).toMatchObject({
         type: 'APPLICATION_SUBMITTED', actor: { id: ID.users.an }, readAt: null,
         target: { kind: 'APPLICATION', id: ID.applications.anToNovaMobilePending },
       });
       expect(byId(items, N.binhChatRequest)?.target).toEqual({ kind: 'CHAT_REQUEST', id: ID.chatRequests.linhToBinhAccepted });
-      expect(byId(items, N.binhNovaMessage)?.target).toEqual({ kind: 'CONVERSATION', id: ID.conversations.novaTeam });
       expect(byId(items, N.binhGiangSubmitted)?.readAt).toMatch(/Z$/);
     });
 
-    it('points accepted requests and messages to the conversation', async () => {
+    it('keeps message activity and historical chat acceptance out of the notification inbox', async () => {
       const items = (await list(ID.users.linh)).body.items as Item[];
-      const direct = { kind: 'CONVERSATION', id: ID.conversations.linhBinhDirect };
-      expect(byId(items, N.linhChatAccepted)?.target).toEqual(direct);
-      expect(byId(items, N.linhMessage)?.target).toEqual(direct);
+      expect(items.map(({ id }) => id)).not.toContain(N.linhChatAccepted);
+      expect(items.map(({ id }) => id)).not.toContain(N.linhMessage);
+    });
+
+    it('dismisses a notification for its recipient and excludes it from inbox counts', async () => {
+      const [recipient, sender] = await createProfiles(api.database, 2, 'Notification dismissal') as [string, string];
+      profiles.push(recipient, sender);
+      const sent = await api.as(sender).post('/v1/chat-requests', { recipientId: recipient, text: 'Xin chào' }, randomUUID());
+      expect(sent.status).toBe(201);
+      const before = await list(recipient);
+      const id = (before.body.items as Item[])[0]!.id;
+      expect(before.body.unreadCount).toBe(1);
+      const path = `/v1/notifications/${id}`;
+      expect((await api.as(sender).delete(path)).status).toBe(404);
+      expect((await api.as(recipient).delete(path)).status).toBe(204);
+      expect((await api.as(recipient).delete(path)).status).toBe(204);
+      expect((await list(recipient)).body).toMatchObject({ items: [], unreadCount: 0 });
     });
 
     it('returns system notifications without an actor', async () => {

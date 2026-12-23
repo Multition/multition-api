@@ -7,6 +7,7 @@ import { ApiProblem } from '../http/api-problem.js';
 import { IdempotencyService } from '../idempotency/idempotency.service.js';
 import { recordNotifications } from '../notifications/record-notifications.js';
 import { expirePost } from '../recruitment/recruitment-post-lifecycle.js';
+import { applicationBlockingResubmission } from './application-eligibility.js';
 import { applicationInclude, toApplication } from './application.mapper.js';
 import { ApplicationsService } from './applications.service.js';
 import type { SubmitApplicationDto } from './dto.js';
@@ -93,8 +94,9 @@ export class ApplicationSubmissionService {
         }
         await tx.$queryRaw`SELECT user_id FROM user_profile WHERE user_id = ${userId}::uuid FOR NO KEY UPDATE`;
         await tx.$queryRaw`SELECT post_id FROM recruitment_post WHERE post_id = ${postId}::uuid FOR UPDATE`;
-        const existing = await tx.application.findUnique({
-          where: { postId_applicantId: { postId, applicantId: userId } },
+        const existing = await tx.application.findFirst({
+          where: { postId, applicantId: userId, ...applicationBlockingResubmission },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           select: { id: true },
         });
         if (existing) {

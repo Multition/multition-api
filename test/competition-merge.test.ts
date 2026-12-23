@@ -787,8 +787,8 @@ describe.runIf(Boolean(databaseUrl))('competition merging over HTTP', () => {
       await lock.query('COMMIT');
       expect((await pending).status).toBe(200);
       expect(
-        await database.application.findUniqueOrThrow({
-          where: { postId_applicantId: { postId: postIds.movingOpen, applicantId: ID.users.chi } },
+        await database.application.findFirstOrThrow({
+          where: { postId: postIds.movingOpen, applicantId: ID.users.chi },
         }),
       ).toMatchObject({ closedReason: 'POST_EXPIRED', resolvedAt: deadline });
     } finally {

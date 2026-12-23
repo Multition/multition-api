@@ -73,6 +73,9 @@ export async function startApi({ seedDemo = false } = {}) {
         const call = request(server).patch(path).set('Authorization', await auth());
         return body === undefined ? call : call.send(body);
       },
+      async delete(path: string) {
+        return request(server).delete(path).set('Authorization', await auth());
+      },
     };
   }
 

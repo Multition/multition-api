@@ -28,6 +28,7 @@ export function toNotificationTarget(row: NotificationRow): Notification['target
     case 'APPLICATION_REJECTED':
     case 'APPLICATION_WITHDRAWN':
     case 'APPLICATION_CLOSED':
+    case 'TEAM_MEMBER_REMOVED':
       return { kind: 'APPLICATION', id: required(row.applicationId, row.type) };
     case 'CHAT_REQUEST_RECEIVED':
       return { kind: 'CHAT_REQUEST', id: required(row.chatRequestId, row.type) };

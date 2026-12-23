@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 
 import { DatabaseService } from '../database.service.js';
 import { ApiProblem } from '../http/api-problem.js';
+import { recordNotifications } from '../notifications/record-notifications.js';
 
 function membershipNotFound() {
   return new ApiProblem({
@@ -31,7 +32,7 @@ export class TeamMembershipService {
         `;
         const membership = await tx.teamMembership.findFirst({
           where: { id: membershipId, teamId },
-          select: { userId: true, role: true, joinedAt: true, endedAt: true },
+          select: { userId: true, role: true, joinedAt: true, endedAt: true, applicationId: true },
         });
         if (!membership) {
           throw membershipNotFound();
@@ -70,6 +71,12 @@ export class TeamMembershipService {
           where: { id: membershipId },
           data: { endedAt },
         });
+        if (membership.userId !== userId && membership.applicationId) {
+          await recordNotifications(tx, [{
+            recipientId: membership.userId, actorId: userId,
+            type: 'TEAM_MEMBER_REMOVED', applicationId: membership.applicationId,
+          }]);
+        }
       },
       { isolationLevel: 'ReadCommitted' },
     );

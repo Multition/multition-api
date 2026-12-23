@@ -10,6 +10,18 @@ import { notificationInclude, toNotification, type Notification, type Notificati
 
 const positionSchema = z.object({ createdAt: z.iso.datetime(), id: z.uuid() });
 
+const visibleInbox = {
+  dismissedAt: null,
+  type: { notIn: ['MESSAGE_RECEIVED', 'CHAT_REQUEST_ACCEPTED'] },
+} satisfies Prisma.NotificationWhereInput;
+
+function notificationNotFound() {
+  return new ApiProblem({
+    status: 404, code: 'NOT_FOUND', title: 'Notification not found',
+    detail: 'The notification does not exist or is not in your inbox.',
+  });
+}
+
 @Injectable()
 export class NotificationsService {
   constructor(@Inject(DatabaseService) private readonly database: DatabaseService) {}
@@ -20,6 +32,7 @@ export class NotificationsService {
     const after = page.after && { createdAt: new Date(page.after.createdAt), id: page.after.id };
     const where: Prisma.NotificationWhereInput = {
       recipientId: userId,
+      ...visibleInbox,
       ...(query.unreadOnly ? { readAt: null } : {}),
       ...(after ? { OR: [{ createdAt: { lt: after.createdAt } }, { createdAt: after.createdAt, id: { lt: after.id } }] } : {}),
     };
@@ -28,7 +41,7 @@ export class NotificationsService {
       const rows = await tx.notification.findMany({
         where, include: notificationInclude, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: page.take,
       });
-      const unreadCount = await tx.notification.count({ where: { recipientId: userId, readAt: null } });
+      const unreadCount = await tx.notification.count({ where: { recipientId: userId, ...visibleInbox, readAt: null } });
       const result = page.finish(rows, (row) => ({ createdAt: row.createdAt.toISOString(), id: row.id }));
       return { items: result.items.map(toNotification), nextCursor: result.nextCursor, unreadCount };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
@@ -44,13 +57,16 @@ export class NotificationsService {
         UPDATE notification SET read_at = GREATEST(now(), created_at)
         WHERE notification_id = ${notificationId}::uuid AND recipient_id = ${userId}::uuid AND read_at IS NULL`;
       const row = await tx.notification.findFirst({ where: { id: notificationId, recipientId: userId }, include: notificationInclude });
-      if (!row) {
-        throw new ApiProblem({
-          status: 404, code: 'NOT_FOUND', title: 'Notification not found',
-          detail: 'The notification does not exist or is not in your inbox.',
-        });
-      }
+      if (!row) throw notificationNotFound();
       return toNotification(row);
     });
+  }
+
+  async dismiss(userId: string, notificationId: string): Promise<void> {
+    const count = await this.database.$executeRaw`
+      UPDATE notification SET dismissed_at = COALESCE(dismissed_at, GREATEST(now(), created_at))
+      WHERE notification_id = ${notificationId}::uuid AND recipient_id = ${userId}::uuid
+        AND type NOT IN ('MESSAGE_RECEIVED', 'CHAT_REQUEST_ACCEPTED')`;
+    if (!count) throw notificationNotFound();
   }
 }

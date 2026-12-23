@@ -368,8 +368,10 @@ Các endpoint yêu cầu access token và hồ sơ. Hai danh sách hỗ trợ `s
 
 Nộp đơn cần UUID `Idempotency-Key`: lần đầu trả `201` kèm `Location`;
 gửi lại cùng key và payload trả `200` với đơn hiện tại, không lặp thông báo.
-Mỗi người chỉ có một đơn cho mỗi bài trong toàn bộ lịch sử. Thứ tự lỗi nghiệp vụ
-là `APPLICATION_EXISTS` (kèm ID đơn), `ALREADY_IN_TEAM`, rồi `POST_NOT_OPEN`.
+Mỗi người có tối đa một đơn đang chờ cho mỗi bài. Thành viên đã kết thúc tư cách
+tham gia có thể nộp đơn mới vào bài còn nhận đơn. Backend giữ đơn lịch sử và dùng
+`membershipEndedAt` để app hiển thị khi lượt tham gia của đơn đã kết thúc.
+Thứ tự lỗi là `APPLICATION_EXISTS` (kèm ID đơn), `ALREADY_IN_TEAM`, rồi `POST_NOT_OPEN`.
 Đơn và thông báo `APPLICATION_SUBMITTED` cho trưởng đội được ghi cùng giao dịch.
 
 `cvId` phải là CV hiện hành của người nộp; bỏ trường hoặc gửi `null` không cấp

@@ -39,13 +39,17 @@
 | `GET /v1/chat-requests` | Xem yêu cầu trò chuyện đã gửi hoặc đã nhận. |
 | `POST /v1/chat-requests` | Gửi yêu cầu trò chuyện kèm lời mở đầu. |
 | `GET /v1/chat-requests/{requestId}` | Hai người liên quan xem yêu cầu và kết quả. |
+| `PATCH /v1/chat-requests/{requestId}/read` | Người nhận đánh dấu yêu cầu đã đọc. |
 | `POST /v1/chat-requests/{requestId}/decision` | Người nhận chấp nhận, bỏ qua hoặc chặn yêu cầu. |
 | `GET /v1/conversations` | Xem các hội thoại đang có quyền truy cập. |
+| `GET /v1/conversations/unread` | Liệt kê ID hội thoại và yêu cầu đến đang chờ có nội dung chưa đọc. |
 | `GET /v1/conversations/{conversationId}` | Lấy thông tin hội thoại cho màn chat. |
 | `GET /v1/conversations/{conversationId}/messages` | Tải tin nhắn mới nhất hoặc phân trang lịch sử. |
 | `POST /v1/conversations/{conversationId}/messages` | Gửi tin nhắn văn bản. |
+| `PATCH /v1/conversations/{conversationId}/read` | Đánh dấu nội dung đã đọc tới `messageId` mà app vừa hiển thị. |
 | `GET /v1/notifications` | Xem hộp thông báo và tổng số chưa đọc. |
 | `PATCH /v1/notifications/{notificationId}` | Đánh dấu một thông báo đã đọc bằng `{"read":true}`. |
+| `DELETE /v1/notifications/{notificationId}` | Xóa thông báo khỏi hộp của người nhận. |
 
 ## Phiên và quy ước client
 
@@ -77,11 +81,11 @@
 
 1. **Đăng bài.** Request gửi đúng một trong `newTeam` và `teamId`. `newTeam` kèm tên, quy mô mục tiêu và lựa chọn cuộc thi hoặc đề xuất như trên. Dữ liệu đội hình chỉ gồm các tài khoản Multition đã xác nhận. Quy mô đội từ 2 trở lên và tuân theo giới hạn công bố nếu có.
 2. **Giữ số suất.** `availableToPublish = targetTeamSize - confirmedMemberCount - openReservedSeats`. `openReservedSeats` là tổng `slotsTotal - slotsFilled` của các bài đang mở và còn hạn. Đội 3/4 người đang mở 1 suất có hạn mức đăng thêm bằng 0. Khi sửa số suất, tính hạn mức với các bài mở khác và số suất mới của bài đang sửa. Kiểm tra bên trong cùng thao tác ghi kể cả khi có hai yêu cầu đồng thời cho cùng một đội. Khi bài có đơn đầu tiên, khóa vai trò và số suất. Trưởng đội vẫn cập nhật nội dung của bài đang mở.
-3. **Nộp đơn.** Một ứng viên có tối đa một đơn cho mỗi bài trong toàn bộ lịch sử. Nếu có đơn, trả `APPLICATION_EXISTS` và ID để app mở lại đơn. Nếu đã có đội cùng cuộc thi, trả `ALREADY_IN_TEAM`. Nếu bài dừng tuyển, trả `POST_NOT_OPEN`. `viewer.applyBlockedReason` trên chi tiết bài dùng cùng thứ tự ưu tiên. Sau khi nộp, app có thể về Home hoặc dùng `GET /v1/me/applications` để mở danh sách đã gửi.
+3. **Nộp đơn.** Mỗi ứng viên có tối đa một đơn đang chờ cho mỗi bài. Giữ nguyên đơn đã chấp nhận sau khi tư cách thành viên kết thúc và các đơn đã đóng với lý do `ALREADY_IN_TEAM`. Ứng viên có thể tạo đơn mới cho bài còn nhận đơn nếu hiện chưa có đội trong cuộc thi. Đơn cũ thuộc các trạng thái còn lại chặn thao tác với `APPLICATION_EXISTS`. `viewer.applyBlockedReason` trên chi tiết bài dùng cùng quy tắc với thao tác ghi.
 4. **Xét đơn.** Đơn bắt đầu ở `PENDING`. Chủ đơn có thể chuyển sang `WITHDRAWN`. Trưởng đội có thể từ chối đơn, hoặc chấp nhận khi cuộc thi đã xác minh. Duyệt thành công cập nhật đơn, số suất, tư cách thành viên và các đơn bị ảnh hưởng trong một giao dịch. Backend kiểm tra lại quyền trưởng đội, trạng thái đơn, xác minh cuộc thi, hạn tuyển, số suất, tổng số thành viên và tư cách của ứng viên.
 5. **Kết thúc đơn đang chờ.** Đóng bài, hết hạn hoặc lấp đủ suất chuyển các đơn đang chờ của bài sang `CLOSED` cùng lý do `POST_CLOSED`, `POST_EXPIRED` hoặc `POST_FILLED`. Nếu một người gia nhập đội bằng duyệt đơn hoặc tạo đội mới, các đơn khác còn chờ của người đó trong cùng cuộc thi đóng với `ALREADY_IN_TEAM`. Đơn đã ở trạng thái cuối giữ nguyên kết quả đã ghi. Khi hai thao tác cạnh tranh, yêu cầu đến sau đọc kết quả đã được xác nhận trước khi quyết định.
 6. **Hiệu lực của hạn tuyển.** Tại thời điểm server từ `closesAt` trở đi, bài đang mở có trạng thái hiệu lực `EXPIRED`. Kết quả đọc, kiểm tra suất, xét đơn và cấp link CV đều dùng trạng thái hiệu lực. Các đơn bị đóng vì hết hạn có `resolvedAt` bằng `closesAt`. Thông báo hết hạn được ghi một lần cho mỗi đơn khi trạng thái được xử lý.
-7. **Rời đội.** Thành viên thường có thể tự rời hoặc được trưởng đội loại khỏi đội. Thao tác làm giảm `confirmedMemberCount` và thu hồi quyền chat đội ngay sau khi hoàn tất. `slotsFilled` đếm số lượt duyệt theo lịch sử của bài. Suất trống trở lại `availableToPublish`, đội có thể đăng bài tuyển mới. App dùng `membershipId` để thao tác trên đúng lượt tham gia.
+7. **Rời đội.** Thành viên thường có thể tự rời hoặc được trưởng đội loại khỏi đội. Thao tác làm giảm `confirmedMemberCount` và thu hồi quyền chat đội ngay sau khi hoàn tất. Khi trưởng đội loại thành viên, người đó nhận `TEAM_MEMBER_REMOVED` trỏ tới đơn đã được chấp nhận. `membershipEndedAt` cho biết lượt tham gia đã kết thúc. `slotsFilled` đếm số lượt duyệt theo lịch sử của bài, còn suất trống trở lại `availableToPublish` để đội có thể mở bài tuyển mới.
 
 ### CV riêng tư
 
@@ -93,8 +97,8 @@
 
 - Hai tài khoản có tối đa một yêu cầu `PENDING` hoặc một hội thoại 1–1 đã được chấp nhận. Lời mở đầu đi kèm yêu cầu. `ACCEPT` chuyển lời mở đầu vào lịch sử hội thoại đúng một lần. `IGNORE` đóng yêu cầu và người gửi có thể thử lại sau 24 giờ. `BLOCK` đóng yêu cầu và chặn yêu cầu trực tiếp mới theo cả hai chiều. Cả hai hành động trả `CLOSED`. Quyền chat đội dựa vào đội hình hiện tại.
 - Dùng `GET /v1/conversations/{conversationId}/messages` khi mở màn hình, định kỳ khi màn chat active và khi app trở lại foreground. Nạp thêm lịch sử bằng cursor. Gộp tin nhắn theo ID. Nếu lần tải trang đầu mới nhất chưa gặp mốc đã có, tải các trang tiếp theo đến khi gặp mốc hoặc hết lịch sử.
-- Trưởng đội nhận thông báo có đơn mới hoặc đơn bị rút. Ứng viên nhận kết quả duyệt, từ chối hoặc lý do đóng đơn khi mở đơn từ thông báo. Người nhận yêu cầu chat và người gửi yêu cầu được chấp nhận nhận thông báo tương ứng. Tin nhắn tạo thông báo cho người nhận đang có quyền đọc. Lời mở đầu đã có thông báo yêu cầu chat.
-- Mở thông báo bằng `target.kind` và `target.id`. Nhóm sự kiện đơn trỏ tới `APPLICATION`, yêu cầu chat mới tới `CHAT_REQUEST`, yêu cầu được chấp nhận và tin mới tới `CONVERSATION`. Quyết định xác minh, từ chối hoặc gộp gửi thông báo cho trưởng đội của đội liên quan, trỏ tới `RECRUITMENT_POST` gần nhất của đội tại thời điểm xử lý. Ứng viên có đơn bị đóng nhận `APPLICATION_CLOSED` tới đơn và xem lý do ở đó. Lấy trạng thái hiện tại qua endpoint chi tiết. Nếu mất quyền, app bỏ dữ liệu chat lưu trong bộ nhớ và hiển thị trạng thái tương ứng. Đánh dấu đã đọc độc lập với khả năng truy cập tài nguyên đích.
+- Trưởng đội nhận thông báo có đơn mới hoặc đơn bị rút. Ứng viên nhận kết quả hoặc thông báo bị loại. Sự kiện chat xuất hiện trong hộp thông báo khi có yêu cầu trò chuyện đến. Tin nhắn thường đánh dấu hội thoại chưa đọc trong mục Tin nhắn. Badge Trang chủ cộng số hội thoại và yêu cầu đến chưa đọc, mỗi mục tính một lần.
+- Mở sự kiện đơn qua `APPLICATION`, yêu cầu chat qua `CHAT_REQUEST` và quyết định xác minh qua `RECRUITMENT_POST`. Nếu mất quyền chat đội, app bỏ dữ liệu chat đang hiển thị. Xóa thông báo dùng trạng thái ẩn phía server và chỉ tác động hộp của người nhận. Đọc hội thoại cập nhật tới tin nhắn đã hiển thị để giữ trạng thái chưa đọc cho tin đến sau.
 
 ## Mã lỗi và gửi lại khi mất mạng
 

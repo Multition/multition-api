@@ -403,6 +403,7 @@ describe.runIf(Boolean(databaseUrl))('application submission and tracking over H
           'message',
           'cvShared',
           'canDownloadCv',
+          'membershipEndedAt',
           'createdAt',
           'resolvedAt',
         ].sort(),

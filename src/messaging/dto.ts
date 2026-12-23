@@ -63,3 +63,8 @@ export class SendMessageDto {
   @HasCodePointLength(1, 2000)
   text!: string;
 }
+
+export class MarkConversationReadDto {
+  @IsUUID()
+  messageId!: string;
+}

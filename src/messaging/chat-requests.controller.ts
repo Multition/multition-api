@@ -1,5 +1,5 @@
-import { Body, Controller, Get, Headers, HttpCode, Inject, Param, ParseUUIDPipe, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Get, Headers, HttpCode, Inject, Param, ParseUUIDPipe, Patch, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiNoContentResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 
 import { ProfileRequiredGuard } from '../auth/profile-required.guard.js';
@@ -58,6 +58,16 @@ export class ChatRequestsController {
   @ApiProblems(400, 403, 404)
   get(@Req() request: AuthenticatedRequest, @Param('requestId', ParseUUIDPipe) requestId: string): Promise<ChatRequest> {
     return this.chatRequests.get(request.auth.userId, requestId);
+  }
+
+  @Patch(':requestId/read')
+  @HttpCode(204)
+  @ApiOperation({ operationId: 'markChatRequestRead', summary: 'Mark an incoming chat request as read' })
+  @ApiUuidPath('requestId')
+  @ApiNoContentResponse({ description: 'Read state updated.' })
+  @ApiProblems(400, 403, 404)
+  read(@Req() request: AuthenticatedRequest, @Param('requestId', ParseUUIDPipe) requestId: string) {
+    return this.chatRequests.markRead(request.auth.userId, requestId);
   }
 
   @Post(':requestId/decision')

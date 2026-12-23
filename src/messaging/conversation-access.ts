@@ -93,6 +93,20 @@ export function toConversation(access: ConversationAccess): Conversation {
   };
 }
 
+export function accessibleConversationRows(userId: string) {
+  return Prisma.sql`
+    SELECT c.conversation_id AS id, c.kind, c.created_at
+    FROM conversation c
+    JOIN direct_conversation dc ON dc.conversation_id = c.conversation_id
+    JOIN chat_request r ON r.request_id = dc.request_id
+    WHERE r.decision = 'ACCEPT' AND (r.sender_id = ${userId}::uuid OR r.recipient_id = ${userId}::uuid)
+    UNION ALL
+    SELECT c.conversation_id, c.kind, c.created_at
+    FROM conversation c
+    JOIN team_conversation tc ON tc.conversation_id = c.conversation_id
+    JOIN team_membership m ON m.team_id = tc.team_id AND m.user_id = ${userId}::uuid AND m.ended_at IS NULL`;
+}
+
 /**
  * Một trang hội thoại người gọi đang có quyền, sắp theo hoạt động mới nhất (tin cuối, hoặc lúc tạo khi chưa có tin)
  * rồi theo ID, cả hai giảm dần. Keyset `(activity_at, id) < after` giữ trang ổn định khi có tin mới.
@@ -109,18 +123,7 @@ export async function listAccessibleConversations(
   const rows = await tx.$queryRaw<{ id: string; activity_at: Date; last_message_id: string | null }[]>`
     SELECT x.id, x.activity_at, x.last_message_id FROM (
       SELECT a.id, a.kind, COALESCE(last.created_at, a.created_at) AS activity_at, last.message_id AS last_message_id
-      FROM (
-        SELECT c.conversation_id AS id, c.kind, c.created_at
-        FROM conversation c
-        JOIN direct_conversation dc ON dc.conversation_id = c.conversation_id
-        JOIN chat_request r ON r.request_id = dc.request_id
-        WHERE r.decision = 'ACCEPT' AND (r.sender_id = ${userId}::uuid OR r.recipient_id = ${userId}::uuid)
-        UNION ALL
-        SELECT c.conversation_id, c.kind, c.created_at
-        FROM conversation c
-        JOIN team_conversation tc ON tc.conversation_id = c.conversation_id
-        JOIN team_membership m ON m.team_id = tc.team_id AND m.user_id = ${userId}::uuid AND m.ended_at IS NULL
-      ) a
+      FROM (${accessibleConversationRows(userId)}) a
       LEFT JOIN LATERAL (
         SELECT message_id, created_at FROM message WHERE conversation_id = a.id ORDER BY created_at DESC, message_id DESC LIMIT 1
       ) last ON true

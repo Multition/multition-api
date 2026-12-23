@@ -130,6 +130,7 @@ enum NotificationType {
   CHAT_REQUEST_RECEIVED
   CHAT_REQUEST_ACCEPTED
   MESSAGE_RECEIVED
+  TEAM_MEMBER_REMOVED
 
   @@map("notification_type")
 }
@@ -355,7 +356,7 @@ model RecruitmentPostSkill {
   @@map("recruitment_post_skill")
 }
 
-/// Tối đa một đơn cho mỗi (postId, applicantId) trong toàn bộ lịch sử.
+/// Tối đa một đơn đang chờ mỗi bài và ứng viên. Giữ lịch sử khi thành viên nộp lại.
 /// `cvId` là quyền chia sẻ CV theo đơn; NULL khi không chia sẻ hoặc đã thu hồi.
 /// FK ghép (cv_id, applicant_id) → cv_document(cv_id, user_id) bảo đảm CV thuộc người nộp.
 /// CHECK: `closedReason` có giá trị khi và chỉ khi CLOSED; `resolvedAt` NULL khi và chỉ khi PENDING.
@@ -376,7 +377,7 @@ model Application {
   membership    TeamMembership?
   notifications Notification[]
 
-  @@unique([postId, applicantId])
+  @@index([postId, applicantId])
   @@index([applicantId, status])
   @@index([postId, status])
   @@map("application")
@@ -474,7 +475,7 @@ model Message {
 // ───────────── Thông báo và chống lặp ─────────────
 
 /// Mỗi thông báo có một người nhận, tác nhân có thể trống (hệ thống) và đúng một nguồn khớp `type` (CHECK):
-/// đơn cho `APPLICATION_*`, yêu cầu chat cho `CHAT_REQUEST_*`, tin nhắn cho `MESSAGE_RECEIVED`,
+/// đơn cho `APPLICATION_*` và `TEAM_MEMBER_REMOVED`, yêu cầu chat cho `CHAT_REQUEST_*`, tin nhắn cho `MESSAGE_RECEIVED`,
 /// bài tuyển gần nhất của đội cho `COMPETITION_*`.
 /// Unique `NULLS NOT DISTINCT` theo người nhận + loại + nguồn: ghi lặp cùng sự kiện không tạo bản thứ hai.
 model Notification {
@@ -488,6 +489,7 @@ model Notification {
   recruitmentPostId String?          @map("recruitment_post_id") @db.Uuid
   createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   readAt            DateTime?        @map("read_at") @db.Timestamptz(3)
+  dismissedAt       DateTime?        @map("dismissed_at") @db.Timestamptz(3)
 
   recipient       UserProfile      @relation("NotificationRecipient", fields: [recipientId], references: [userId], onDelete: Cascade)
   actor           UserProfile?     @relation("NotificationActor", fields: [actorId], references: [userId], onDelete: SetNull)

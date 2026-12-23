@@ -677,9 +677,9 @@ paths:
       summary: Apply to the post with optional text and explicit CV consent
       description: |
         Require an open post with at least one remaining seat and no current team
-        membership for this competition. One application per caller per post
-        across all statuses. A duplicate with a new key returns APPLICATION_EXISTS
-        and the existing application reference. CV consent names the caller's current CV.
+        membership for this competition. An accepted application whose membership ended
+        and an application closed due to another membership remain in history and permit a new attempt.
+        A blocking application returns APPLICATION_EXISTS and its reference. CV consent names the caller's current CV.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -834,6 +834,7 @@ paths:
                 canDownloadCv: false
                 createdAt: '2026-12-14T02:00:00Z'
                 resolvedAt: '2026-12-14T02:15:00Z'
+                membershipEndedAt: null
         '400': { $ref: '#/components/responses/InvalidRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -981,6 +982,21 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         default: { $ref: '#/components/responses/UnexpectedError' }
 
+  /v1/chat-requests/{requestId}/read:
+    parameters:
+      - $ref: '#/components/parameters/ChatRequestId'
+    patch:
+      tags: [Messaging]
+      operationId: markChatRequestRead
+      summary: Mark an incoming chat request as read
+      responses:
+        '204': { description: Read state updated. }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
   /v1/chat-requests/{requestId}/decision:
     parameters:
       - $ref: '#/components/parameters/ChatRequestId'
@@ -1037,6 +1053,47 @@ paths:
         '400': { $ref: '#/components/responses/InvalidRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/InvalidInput' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+  /v1/conversations/unread:
+    get:
+      tags: [Messaging]
+      operationId: getMessagingUnread
+      summary: List unread conversations and incoming pending requests
+      responses:
+        '200':
+          description: Each accessible conversation or incoming pending request is included at most once.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MessagingUnread' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+  /v1/conversations/{conversationId}/read:
+    parameters:
+      - $ref: '#/components/parameters/ConversationId'
+    patch:
+      tags: [Messaging]
+      operationId: markConversationRead
+      summary: Mark messages through the last displayed message as read
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [messageId]
+              additionalProperties: false
+              properties:
+                messageId: { $ref: '#/components/schemas/Id' }
+      responses:
+        '204': { description: Read state updated. }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/InvalidInput' }
         default: { $ref: '#/components/responses/UnexpectedError' }
 
@@ -1123,7 +1180,7 @@ paths:
       tags: [Notifications]
       operationId: listNotifications
       summary: List the caller's in-app notifications and unread count
-      description: Order by creation time descending, then ID descending.
+      description: Order by creation time descending, then ID descending. Chat contributes incoming requests. Message activity is shown in the messaging inbox.
       parameters:
         - name: unreadOnly
           in: query
@@ -1170,6 +1227,17 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/InvalidInput' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+    delete:
+      tags: [Notifications]
+      operationId: deleteNotification
+      summary: Remove a notification from the caller's inbox
+      responses:
+        '204': { description: Notification removed from the inbox. }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         default: { $ref: '#/components/responses/UnexpectedError' }
 
 components:
@@ -1898,7 +1966,7 @@ components:
       enum: [POST_CLOSED, POST_EXPIRED, POST_FILLED, ALREADY_IN_TEAM, COMPETITION_REJECTED, COMPETITION_MERGE_CONFLICT]
     Application:
       type: object
-      required: [id, post, applicant, status, closedReason, message, cvShared, canDownloadCv, createdAt, resolvedAt]
+      required: [id, post, applicant, status, closedReason, message, cvShared, canDownloadCv, createdAt, resolvedAt, membershipEndedAt]
       properties:
         id: { $ref: '#/components/schemas/Id' }
         post: { $ref: '#/components/schemas/PostReference' }
@@ -1919,6 +1987,11 @@ components:
         createdAt: { $ref: '#/components/schemas/Timestamp' }
         resolvedAt:
           description: Null only while pending.
+          anyOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - { type: 'null' }
+        membershipEndedAt:
+          description: End of the membership created by this acceptance, when applicable.
           anyOf:
             - $ref: '#/components/schemas/Timestamp'
             - { type: 'null' }
@@ -2089,6 +2162,16 @@ components:
               type: array
               items: { $ref: '#/components/schemas/Message' }
 
+    MessagingUnread:
+      type: object
+      required: [conversationIds, requestIds]
+      properties:
+        conversationIds:
+          type: array
+          items: { $ref: '#/components/schemas/Id' }
+        requestIds:
+          type: array
+          items: { $ref: '#/components/schemas/Id' }
     NotificationType:
       type: string
       enum:
@@ -2103,6 +2186,7 @@ components:
         - CHAT_REQUEST_RECEIVED
         - CHAT_REQUEST_ACCEPTED
         - MESSAGE_RECEIVED
+        - TEAM_MEMBER_REMOVED
     Notification:
       type: object
       required: [id, type, actor, target, createdAt, readAt]

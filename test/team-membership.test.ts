@@ -277,7 +277,11 @@ describe.runIf(Boolean(databaseUrl))('team membership removal over HTTP', () => 
         endedAt: now,
       });
       const after = await snapshot();
-      expect(after).toEqual({
+      const removals = after.notifications.filter(({ type }) => type === 'TEAM_MEMBER_REMOVED');
+      expect(removals).toEqual(token === 'captain' ? [expect.objectContaining({
+        recipientId: ID.users.giang, actorId: ID.users.binh, applicationId: member.applicationId,
+      })] : []);
+      expect({ ...after, notifications: after.notifications.filter(({ type }) => type !== 'TEAM_MEMBER_REMOVED') }).toEqual({
         ...before,
         memberships: before.memberships.map((row) =>
           row.id === member.membershipId ? { ...row, endedAt: now } : row,
@@ -428,6 +432,27 @@ describe.runIf(Boolean(databaseUrl))('team membership removal over HTTP', () => 
     expect(after.body).toMatchObject({ openReservedSeats: 1, availableToPublish: 0 });
   });
 
+  it('allows a removed member to reapply to the same post while it has open seats', async () => {
+    await database.team.update({ where: { id: team.id }, data: { targetTeamSize: 4 } });
+    await database.recruitmentPost.update({ where: { id: team.postId }, data: { status: 'OPEN', slotsTotal: 3 } });
+    await remove('captain').expect(204);
+    await remove('captain').expect(204);
+    const inbox = await get('/v1/notifications').expect(200);
+    expect(inbox.body.items.filter((item: { type: string }) => item.type === 'TEAM_MEMBER_REMOVED')).toEqual([
+      expect.objectContaining({ target: { kind: 'APPLICATION', id: member.applicationId } }),
+    ]);
+    const old = await get(`/v1/applications/${member.applicationId}`).expect(200);
+    expect(old.body).toMatchObject({ status: 'ACCEPTED', membershipEndedAt: now.toISOString() });
+    const post = await get(`/v1/recruitment-posts/${team.postId}`).expect(200);
+    expect(post.body.viewer).toEqual({ applicationId: null, applyBlockedReason: null });
+    const apply = () => request(app!.getHttpServer()).post(`/v1/recruitment-posts/${team.postId}/applications`)
+      .set('Authorization', 'Bearer member').set('Idempotency-Key', randomUUID()).send({ message: 'Nộp lại' });
+    const repeated = await Promise.all([apply(), apply()]);
+    expect(repeated.map(({ status }) => status).sort()).toEqual([201, 409]);
+    expect(repeated.find(({ status }) => status === 409)?.body.code).toEqual('APPLICATION_EXISTS');
+    expect(repeated.find(({ status }) => status === 201)?.body.id).not.toEqual(member.applicationId);
+  });
+
   it('does not end a later membership in the same team when replaying the old membership ID', async () => {
     const key = randomUUID();
     await send('member', key).expect(201);
@@ -438,10 +463,7 @@ describe.runIf(Boolean(databaseUrl))('team membership removal over HTTP', () => 
       .set('Idempotency-Key', randomUUID())
       .send({})
       .expect(409);
-    expect(duplicate.body).toMatchObject({
-      code: 'APPLICATION_EXISTS',
-      resource: { kind: 'APPLICATION', id: member.applicationId },
-    });
+    expect(duplicate.body).toMatchObject({ code: 'POST_NOT_OPEN' });
     const post = await publishPost().expect(201);
     const rejoined = await acceptApplicant(post.body.id, 'member');
     expect(rejoined.membershipId).not.toBe(member.membershipId);

@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { z } from 'zod';
 
 import type { components } from '../../openapi/generated/mvp-v1.js';
+import { applicationBlockingResubmission } from '../applications/application-eligibility.js';
 import { DatabaseService } from '../database.service.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { ApiProblem } from '../http/api-problem.js';
@@ -118,7 +119,12 @@ export class RecruitmentPostsService {
           where: { id: postId },
           include: {
             ...postInclude,
-            applications: { where: { applicantId: userId }, select: { id: true } },
+            applications: {
+              where: { applicantId: userId, ...applicationBlockingResubmission },
+              orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+              take: 1,
+              select: { id: true },
+            },
           },
         });
         if (!record) {

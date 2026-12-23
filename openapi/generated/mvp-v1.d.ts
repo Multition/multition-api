@@ -429,9 +429,9 @@ export interface paths {
         /**
          * Apply to the post with optional text and explicit CV consent
          * @description Require an open post with at least one remaining seat and no current team
-         *     membership for this competition. One application per caller per post
-         *     across all statuses. A duplicate with a new key returns APPLICATION_EXISTS
-         *     and the existing application reference. CV consent names the caller's current CV.
+         *     membership for this competition. An accepted application whose membership ended
+         *     and an application closed due to another membership remain in history and permit a new attempt.
+         *     A blocking application returns APPLICATION_EXISTS and its reference. CV consent names the caller's current CV.
          */
         post: operations["submitApplication"];
         delete?: never;
@@ -631,6 +631,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/chat-requests/{requestId}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Chat request ID. */
+                requestId: components["parameters"]["ChatRequestId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Mark an incoming chat request as read */
+        patch: operations["markChatRequestRead"];
+        trace?: never;
+    };
     "/v1/chat-requests/{requestId}/decision": {
         parameters: {
             query?: never;
@@ -678,6 +698,42 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/v1/conversations/unread": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List unread conversations and incoming pending requests */
+        get: operations["getMessagingUnread"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/conversations/{conversationId}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Mark messages through the last displayed message as read */
+        patch: operations["markConversationRead"];
         trace?: never;
     };
     "/v1/conversations/{conversationId}": {
@@ -739,7 +795,7 @@ export interface paths {
         };
         /**
          * List the caller's in-app notifications and unread count
-         * @description Order by creation time descending, then ID descending.
+         * @description Order by creation time descending, then ID descending. Chat contributes incoming requests. Message activity is shown in the messaging inbox.
          */
         get: operations["listNotifications"];
         put?: never;
@@ -762,7 +818,8 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        delete?: never;
+        /** Remove a notification from the caller's inbox */
+        delete: operations["deleteNotification"];
         options?: never;
         head?: never;
         /**
@@ -1102,6 +1159,8 @@ export interface components {
             createdAt: components["schemas"]["Timestamp"];
             /** @description Null only while pending. */
             resolvedAt: components["schemas"]["Timestamp"] | null;
+            /** @description End of the membership created by this acceptance, when applicable. */
+            membershipEndedAt: components["schemas"]["Timestamp"] | null;
         } & (unknown & unknown);
         ApplicationPage: components["schemas"]["PageInfo"] & {
             items: components["schemas"]["Application"][];
@@ -1185,8 +1244,12 @@ export interface components {
         MessagePage: components["schemas"]["PageInfo"] & {
             items: components["schemas"]["Message"][];
         };
+        MessagingUnread: {
+            conversationIds: components["schemas"]["Id"][];
+            requestIds: components["schemas"]["Id"][];
+        };
         /** @enum {string} */
-        NotificationType: "APPLICATION_SUBMITTED" | "APPLICATION_ACCEPTED" | "APPLICATION_REJECTED" | "APPLICATION_WITHDRAWN" | "APPLICATION_CLOSED" | "COMPETITION_VERIFIED" | "COMPETITION_REJECTED" | "COMPETITION_MERGED" | "CHAT_REQUEST_RECEIVED" | "CHAT_REQUEST_ACCEPTED" | "MESSAGE_RECEIVED";
+        NotificationType: "APPLICATION_SUBMITTED" | "APPLICATION_ACCEPTED" | "APPLICATION_REJECTED" | "APPLICATION_WITHDRAWN" | "APPLICATION_CLOSED" | "COMPETITION_VERIFIED" | "COMPETITION_REJECTED" | "COMPETITION_MERGED" | "CHAT_REQUEST_RECEIVED" | "CHAT_REQUEST_ACCEPTED" | "MESSAGE_RECEIVED" | "TEAM_MEMBER_REMOVED";
         Notification: {
             id: components["schemas"]["Id"];
             type: components["schemas"]["NotificationType"];
@@ -2252,7 +2315,8 @@ export interface operations {
                      *       "cvShared": true,
                      *       "canDownloadCv": false,
                      *       "createdAt": "2026-12-14T02:00:00Z",
-                     *       "resolvedAt": "2026-12-14T02:15:00Z"
+                     *       "resolvedAt": "2026-12-14T02:15:00Z",
+                     *       "membershipEndedAt": null
                      *     }
                      */
                     "application/json": components["schemas"]["Application"];
@@ -2439,6 +2503,32 @@ export interface operations {
             default: components["responses"]["UnexpectedError"];
         };
     };
+    markChatRequestRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Chat request ID. */
+                requestId: components["parameters"]["ChatRequestId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Read state updated. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            default: components["responses"]["UnexpectedError"];
+        };
+    };
     decideChatRequest: {
         parameters: {
             query?: never;
@@ -2504,6 +2594,61 @@ export interface operations {
             400: components["responses"]["InvalidRequest"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            422: components["responses"]["InvalidInput"];
+            default: components["responses"]["UnexpectedError"];
+        };
+    };
+    getMessagingUnread: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Each accessible conversation or incoming pending request is included at most once. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessagingUnread"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            default: components["responses"]["UnexpectedError"];
+        };
+    };
+    markConversationRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    messageId: components["schemas"]["Id"];
+                };
+            };
+        };
+        responses: {
+            /** @description Read state updated. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             422: components["responses"]["InvalidInput"];
             default: components["responses"]["UnexpectedError"];
         };
@@ -2648,6 +2793,31 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             422: components["responses"]["InvalidInput"];
+            default: components["responses"]["UnexpectedError"];
+        };
+    };
+    deleteNotification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                notificationId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Notification removed from the inbox. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             default: components["responses"]["UnexpectedError"];
         };
     };
