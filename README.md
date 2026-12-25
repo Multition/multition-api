@@ -2,7 +2,7 @@
 
 Backend NestJS trên Express adapter, Node.js 24, TypeScript và Prisma ORM 7. Compose dùng PostgreSQL 18 cho local. Swagger mô tả các route health, readiness, hồ sơ/onboarding, cuộc thi, đội, bài tuyển, ứng tuyển, chat và thông báo đã hiện thực.
 
-Xem [AGENTS.md](AGENTS.md) khi bắt đầu issue với agent.
+Xem [AGENTS.md](AGENTS.md) khi bắt đầu issue với agent. Tài liệu [khai báo AI của backend](AI_ASSISTANCE.md) ghi phạm vi mã nguồn và kiểm chứng theo từng hạng mục Assignment 3.
 
 ## Chạy local
 

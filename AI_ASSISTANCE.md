@@ -1,5 +1,26 @@
 # Khai báo hỗ trợ AI
 
+## Tuyên bố Assignment 3
+
+Số hạng mục theo bản khai báo v1 của nhóm Cyberware. Nhật ký bên dưới ghi phạm vi mã nguồn và kiểm chứng của repo. [Khai báo toàn nhóm](https://github.com/Multition/multition-docs/blob/main/AI_ASSISTANCE.md)
+
+| Hạng mục | Công cụ và mức | Đóng góp của AI | Người phụ trách và phần xác minh |
+| --- | --- | --- | --- |
+| 1. Kiến trúc và nghiệp vụ | Codex — L1 | Gợi ý kiến trúc và điều chỉnh một số luồng. | Cả nhóm thảo luận, chốt stack, kiến trúc, tính năng, luồng MVP và hướng mở rộng. |
+| 2. Hợp đồng API | Codex — L2 | Dựng khung backend, soạn một phần hợp đồng và hỗ trợ đồng bộ snapshot. | Bảo Anh điều phối tích hợp. Nhóm đối chiếu nghiệp vụ, phản hồi API và kiểu dữ liệu mobile. |
+| 3. Cơ sở dữ liệu và seed | Claude Code (Opus) — L2 | Soạn bản nháp schema, ràng buộc, seed và kiểm thử. | Quốc xác định phạm vi, thiết lập môi trường, rà ràng buộc và tổ chức seed. Kiểm tra khởi tạo, nạp lại và giao dịch đồng thời. |
+| 4. Đăng nhập và phiên | Codex — L1 | Hỗ trợ xác thực, phân quyền, Google OAuth và lưu phiên. | Bảo Anh cấu hình và tích hợp. Nhóm thử đăng nhập, đăng xuất, làm mới và giữ phiên khi nâng cấp APK. |
+| 5. Khám phá và tìm kiếm | OpenCode (OpenAI), Codex — L2 | Soạn một phần API và kiểm thử, hỗ trợ đối chiếu UI với thiết kế. | Hoàng chọn giải pháp, hoàn thiện API và kiểm tra ca thiếu hồ sơ. Trung làm UI. Bảo Anh tích hợp. Nhóm kiểm tra dữ liệu trên APK. |
+| 6. Đăng tuyển, xét đơn và đội | OpenCode (OpenAI), Codex — L2 | Hỗ trợ xử lý bài, đơn, thành viên, biểu mẫu và các ca kiểm thử quyền, gửi lại, tranh suất cuối. | Hoàng chốt quy tắc, cung cấp mã mẫu, thử đăng bằng phiên thật và rà cấu trúc xét đơn. Trung làm luồng mobile. Bảo Anh tích hợp. Nhóm thử giao dịch và UI với dữ liệu mẫu. |
+| 7. Quản trị cuộc thi | OpenCode (OpenAI), Codex — L2 | Soạn một phần API duyệt và gộp, hỗ trợ phân quyền và kiểm thử mobile. | Hoàng xác định quy tắc. Trung làm màn quản trị. Bảo Anh tích hợp. Nhóm thử xác minh, sửa, từ chối và gộp trên dữ liệu thử. |
+| 8. Chat và thông báo | Claude Code (Opus), Codex — L2 | Soạn backend và kiểm thử, hỗ trợ tích hợp, đồng bộ và gửi lại tin nhắn. | Quốc rà thiết kế, chạy lại test và thử API thông báo. Trung làm luồng mobile. Bảo Anh tích hợp. Nhóm thử gửi lại, mở thông báo và thu hồi quyền chat. |
+| 9. Hồ sơ và CV riêng tư | OpenCode (OpenAI), Codex — L2 | Hỗ trợ API lưu và chia sẻ CV, UI, sửa lỗi PDF và hướng dẫn xác minh kho. | Hoàng thiết kế cách lưu tệp, xử lý lỗi và thu hồi quyền. Trung làm UI. Bảo Anh tích hợp, cấu hình kho. Nhóm ghi nhận thử quyền và tải lên, tải xuống, xóa PDF tổng hợp trên môi trường thật. |
+| 10. Hạ tầng, phát hành và giám sát | Codex — L1 | Hỗ trợ workflow triển khai, mã yêu cầu và hướng dẫn vận hành API. | Bảo Anh rà cấu hình và phụ trách phát hành. Nhóm xác minh API chạy trên EC2, có log request và mã HTTP. [Minh chứng vận hành](https://github.com/Multition/multition-docs/blob/main/development/assignment-3-pilot.md#minh-chứng-vận-hành-sau-phát-hành) |
+
+Các mô tả đánh dấu chưa kiểm thử trong nhật ký dưới đây phản ánh phạm vi của từng đợt phát triển. Bảng trên ghi các lượt xác minh nhóm báo cáo ở mốc bàn giao Assignment 3.
+
+## Nhật ký hỗ trợ theo đợt
+
 Sau phản hồi khi thử APK 0.1.2, Codex hỗ trợ cập nhật hợp đồng, migration và ca hồi quy cho thông báo bị loại, nộp đơn lại, số hội thoại chưa đọc và xóa thông báo. Các ca HTTP dùng dữ liệu kiểm thử trên PostgreSQL local. Bảo Anh phụ trách review quy tắc tuyển và kiểm chứng bản phát hành tiếp theo.
 
 Codex đã đề xuất kiến trúc NestJS và tạo bản đầu của scaffold, cấu hình Prisma, OpenAPI và kiểm thử nền. Phạm vi hiện tại gồm `src/`, `prisma/`, `scripts/export-openapi.ts`, `test/app.test.ts` và `.github/workflows/ci.yml`. Codex từng hỗ trợ soạn cấu hình cloud của phương án trước, hiện đã được thay bằng kế hoạch EC2.
@@ -10,7 +31,7 @@ Codex hỗ trợ viết `src/auth/` để xác minh JWT bằng JWKS, ánh xạ q
 
 Codex tạo bản đầu workflow kiểm chứng Docker image và triển khai AWS qua SSM (`.github/workflows/ci.yml`, `scripts/*-api.sh`, `scripts/smoke-images.sh`, `scripts/deploy-ec2.sh`, `scripts/release-aws.sh`). Codex bổ sung revision header và request ID để đối chiếu khi kiểm thử. Bảo Anh phụ trách review quy trình, chọn môi trường phát hành và ghi kết quả kiểm chứng trên AWS cùng link workflow sau khi chạy.
 
-Nhóm đã chọn hướng NestJS và modular monolith. Người phụ trách cần ghi phần đã tự thực hiện, cách xác minh và mức đóng góp cuối cùng theo mục 5 của Assignment 3 sau khi review PR. Kết quả chạy tự động đính kèm tại PR là minh chứng kỹ thuật.
+Nhóm chốt NestJS theo kiến trúc modular monolith. Hạng mục 1 ghi quyết định kiến trúc, hạng mục 2 ghi trách nhiệm soạn và tích hợp hợp đồng. Kết quả chạy tự động theo từng PR là minh chứng kỹ thuật.
 
 Trong issue schema và dữ liệu demo cho luồng khám phá, Claude Code (Opus) đề xuất và soạn `prisma/schema.prisma`, migration `discovery_schema` gồm cả ràng buộc viết tay, `prisma/demo-data.ts`, `prisma/demo-seed.ts`, `prisma/seed.ts`, `src/lib/competition-url.ts`, các test `test/database-schema.test.ts` và `test/competition-url.test.ts`, cùng `prisma/SEED.md` và `prisma/EERD-CHANGES.md` (đối chiếu schema với EERD và OpenAPI). Bản nháp được kiểm chứng trên PostgreSQL 18.7 từ `multition-infra/compose.dev.yaml` với volume mới: migrate từ DB trống, `db:drift` và `prisma migrate dev` với shadow DB không sinh thay đổi, seed chạy hai lần cho cùng kết quả, typecheck, build và 32 test của schema/seed đạt (cả bộ `npm test` 42 test sau khi rebase lên commit xác thực Supabase).
 
