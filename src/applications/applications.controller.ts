@@ -58,6 +58,7 @@ export class ApplicationsController {
   @Post('recruitment-posts/:postId/applications')
   @ApiOperation({
     operationId: 'submitApplication',
+    description: 'After withdrawal, use a new idempotency key to create a separate application. Rejected applications still block resubmission.',
     summary: 'Apply to the post with optional text and explicit CV consent',
   })
   @ApiUuidPath('postId')

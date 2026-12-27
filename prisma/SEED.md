@@ -112,7 +112,7 @@ Thời hạn, quy mô đội và mô tả của các cuộc thi thật là giá 
 
 | Người · ID | Vai trò trong kịch bản |
 | --- | --- |
-| Nguyễn Minh An `a1…001` | Ứng viên chính. Đơn `e1…004` vào Nova (PENDING, chia sẻ CV `cf…001`), `e1…006` vào Orbit (PENDING), `e1…010` vào Gieo (WITHDRAWN, nộp lại → `APPLICATION_EXISTS`). Có một CV hiện hành và một CV đã thay. Khi duyệt An vào Nova, Nova đủ 4/4, bài `b1…002` sang FILLED, đơn của Giang đóng với `POST_FILLED`, đơn Orbit của An đóng với `ALREADY_IN_TEAM`. |
+| Nguyễn Minh An `a1…001` | Ứng viên chính. Đơn `e1…004` vào Nova (PENDING, chia sẻ CV `cf…001`), `e1…006` vào Orbit (PENDING), `e1…010` vào Gieo (WITHDRAWN, được nộp lại nếu bài còn mở và chưa có đội). Có một CV hiện hành và một CV đã thay. Khi duyệt An vào Nova, Nova đủ 4/4, bài `b1…002` sang FILLED, đơn của Giang đóng với `POST_FILLED`, đơn Orbit của An đóng với `ALREADY_IN_TEAM`. |
 | Lê Thanh Bình `a1…002` | Trưởng đội Nova. |
 | Phạm Bảo Chi `a1…003`, Hoàng Đức Dũng `a1…004` | Thành viên Nova từ đơn `e1…001`, `e1…002` (ACCEPTED). |
 | Vũ Thu Giang `a1…005` | Đơn `e1…005` vào Nova (PENDING), `e1…008` vào Sao Mai (CLOSED · `COMPETITION_REJECTED`). |

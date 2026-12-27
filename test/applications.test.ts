@@ -533,7 +533,7 @@ describe.runIf(Boolean(databaseUrl))('application submission and tracking over H
       resource: { kind: 'APPLICATION', id: ownApplicationId },
     });
     const membership = await submit({}, postIds[2]!).expect(409);
-    expect(membership.body.code).toBe('APPLICATION_EXISTS');
+    expect(membership.body.code).toBe('ALREADY_IN_TEAM');
     const blocked = await submit({}).expect(409);
     expect(blocked.body.code).toBe('ALREADY_IN_TEAM');
     const captain = await submit({}, postIds[0]!, 'captain').expect(409);

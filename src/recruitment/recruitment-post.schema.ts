@@ -236,6 +236,10 @@ export const recruitmentPostDetailSchema: SchemaObject = {
           required: ['applicationId', 'applyBlockedReason'],
           properties: {
             applicationId: { type: ['string', 'null'], format: 'uuid' },
+            canReapply: {
+              type: 'boolean',
+              description: 'True only when the caller withdrew an earlier attempt and may apply again.',
+            },
             applyBlockedReason: {
               type: ['string', 'null'],
               enum: ['APPLICATION_EXISTS', 'ALREADY_IN_TEAM', 'POST_NOT_OPEN', null],

@@ -563,7 +563,10 @@ export interface paths {
          */
         get: operations["listPostApplications"];
         put?: never;
-        /** Apply to the post with optional text and explicit CV consent */
+        /**
+         * Apply to the post with optional text and explicit CV consent
+         * @description After withdrawal, use a new idempotency key to create a separate application. Rejected applications still block resubmission.
+         */
         post: operations["submitApplication"];
         delete?: never;
         options?: never;
@@ -3578,6 +3581,8 @@ export interface operations {
                         viewer: {
                             /** Format: uuid */
                             applicationId: string | null;
+                            /** @description True only when the caller withdrew an earlier attempt and may apply again. */
+                            canReapply?: boolean;
                             /** @enum {string|null} */
                             applyBlockedReason: "APPLICATION_EXISTS" | "ALREADY_IN_TEAM" | "POST_NOT_OPEN" | null;
                         };

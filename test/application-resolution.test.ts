@@ -319,13 +319,31 @@ describe.runIf(Boolean(databaseUrl))('application withdrawal and decisions over 
     const replay = await resolve(giangA, 'WITHDRAW', 'applicant').expect(200);
     expect(replay.body).toEqual(response.body);
     expect(await snapshot()).toEqual(after);
-    const duplicate = await request(app!.getHttpServer())
-      .post(`/v1/recruitment-posts/${postA}/applications`)
+    const path = `/v1/recruitment-posts/${postA}`;
+    const detail = () => request(app!.getHttpServer()).get(path).set('Authorization', 'Bearer applicant');
+    expect((await detail().expect(200)).body.viewer).toEqual({
+      applicationId: null, applyBlockedReason: null, canReapply: true,
+    });
+    const submit = (key: string) => request(app!.getHttpServer())
+      .post(path + '/applications')
       .set('Authorization', 'Bearer applicant')
-      .set('Idempotency-Key', randomUUID())
-      .send({})
-      .expect(409);
-    expect(duplicate.body).toMatchObject({ code: 'APPLICATION_EXISTS', resource: { id: giangA } });
+      .set('Idempotency-Key', key)
+      .send({});
+    const key = randomUUID();
+    const created = await submit(key).expect(201);
+    expect(created.body.id).not.toBe(giangA);
+    expect(created.body).toMatchObject({ status: 'PENDING', cvShared: false });
+    expect((await submit(key)).body.id).toBe(created.body.id);
+    expect((await submit(randomUUID()).expect(409)).body).toMatchObject({
+      code: 'APPLICATION_EXISTS', resource: { id: created.body.id },
+    });
+    expect((await detail()).body.viewer).toEqual({
+      applicationId: created.body.id, applyBlockedReason: 'APPLICATION_EXISTS',
+    });
+    await resolve(giangA, 'WITHDRAW', 'applicant').expect(200);
+    expect((await database.application.findUniqueOrThrow({ where: { id: giangA } })).status).toBe('WITHDRAWN');
+    await resolve(created.body.id, 'REJECT').expect(200);
+    expect((await submit(randomUUID()).expect(409)).body.code).toBe('APPLICATION_EXISTS');
   });
 
   it('rejects while verification is pending and preserves the post and membership counts', async () => {

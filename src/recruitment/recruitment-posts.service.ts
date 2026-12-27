@@ -119,6 +119,9 @@ export class RecruitmentPostsService {
           where: { id: postId },
           include: {
             ...postInclude,
+            _count: {
+              select: { applications: { where: { applicantId: userId, status: 'WITHDRAWN' } } },
+            },
             applications: {
               where: { applicantId: userId, ...applicationBlockingResubmission },
               orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -149,7 +152,11 @@ export class RecruitmentPostsService {
         } else if (post.status !== 'OPEN' || post.slotsRemaining === 0) {
           applyBlockedReason = 'POST_NOT_OPEN';
         }
-        return { ...post, viewer: { applicationId, applyBlockedReason } };
+        const canReapply = applyBlockedReason === null && record._count.applications > 0;
+        return {
+          ...post,
+          viewer: { applicationId, applyBlockedReason, ...(canReapply && { canReapply }) },
+        };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );

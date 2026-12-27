@@ -431,6 +431,8 @@ export interface paths {
          * @description Require an open post with at least one remaining seat and no current team
          *     membership for this competition. An accepted application whose membership ended
          *     and an application closed due to another membership remain in history and permit a new attempt.
+         *     A withdrawn application also permits a new attempt with a fresh idempotency key.
+         *     Pending and rejected applications still block a new submission.
          *     A blocking application returns APPLICATION_EXISTS and its reference. CV consent names the caller's current CV.
          */
         post: operations["submitApplication"];
@@ -1084,6 +1086,8 @@ export interface components {
             viewer: {
                 /** Format: uuid */
                 applicationId: string | null;
+                /** @description True only when the caller withdrew an earlier attempt and may apply again. */
+                canReapply?: boolean;
                 /**
                  * @description Null when the caller can currently apply, subject to revalidation on submission.
                  * @enum {string|null}

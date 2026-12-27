@@ -443,8 +443,8 @@ describe.runIf(Boolean(databaseUrl))('recruitment discovery over HTTP', () => {
     {
       user: 'an',
       post: 'gieoFinanceOpen',
-      application: 'anToGieoWithdrawn',
-      reason: 'APPLICATION_EXISTS',
+      application: null,
+      reason: null,
     },
     {
       user: 'dat',
@@ -484,6 +484,7 @@ describe.runIf(Boolean(databaseUrl))('recruitment discovery over HTTP', () => {
       expect(response.body.viewer).toEqual({
         applicationId: application === null ? null : ID.applications[application],
         applyBlockedReason: reason,
+        ...(post === 'gieoFinanceOpen' && user === 'an' && { canReapply: true }),
       });
     },
   );

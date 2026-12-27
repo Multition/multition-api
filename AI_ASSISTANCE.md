@@ -105,3 +105,7 @@ Codex bổ sung migration bảo vệ các bảng nghiệp vụ, quyền thực t
 Codex cập nhật script phát hành EC2 để nạp lại cấu hình container khi file môi trường hoặc CA thay đổi. Bảo Anh quản lý thông tin xác thực R2 theo phạm vi bucket riêng của Multition.
 
 Codex hỗ trợ ưu tiên các cuộc thi còn hạn trong danh mục và giữ cùng mốc thời gian giữa các trang của một lần tải. Ca kiểm thử HTTP kiểm tra thứ tự của cuộc thi còn hạn, chưa công bố hạn và đã hết hạn trên PostgreSQL local.
+
+### Sau pilot · Nộp lại sau khi tự rút đơn
+
+Codex đồng bộ điều kiện đọc và ghi, thay chỉ mục duy nhất có điều kiện trong một giao dịch và cập nhật OpenAPI. Đơn đã rút được giữ lại, không tự chuyển quyền xem CV sang đơn mới. Kiểm tra trên nhánh sửa riêng từ API pilot với PostgreSQL tạm gồm migration, đối chiếu schema, kiểm tra contract, typecheck, build, 867 ca kiểm thử và 5 ca đồng thời. Ca R2 thật được bỏ qua. Không dùng dữ liệu người dùng thật để gửi đơn thử.

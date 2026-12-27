@@ -9325,6 +9325,10 @@
                               ],
                               "format": "uuid"
                             },
+                            "canReapply": {
+                              "type": "boolean",
+                              "description": "True only when the caller withdrew an earlier attempt and may apply again."
+                            },
                             "applyBlockedReason": {
                               "type": [
                                 "string",
@@ -21716,6 +21720,7 @@
     },
     "/v1/recruitment-posts/{postId}/applications": {
       "post": {
+        "description": "After withdrawal, use a new idempotency key to create a separate application. Rejected applications still block resubmission.",
         "operationId": "submitApplication",
         "parameters": [
           {

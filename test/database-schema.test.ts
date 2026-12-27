@@ -141,13 +141,12 @@ describe.runIf(Boolean(url))('database schema and demo seed', () => {
     const uuid = (n: number) => `99999999-0000-4000-8000-${String(n).padStart(12, '0')}`;
     const now = 'now()';
 
-    it('allows one application per applicant and post, even after withdrawal', async () => {
-      expect(
-        await sqlState(
-          `INSERT INTO application (application_id, post_id, applicant_id, status)
-           VALUES ('${uuid(1)}', '${ID.posts.gieoFinanceOpen}', '${ID.users.an}', 'PENDING')`,
-        ),
-      ).toBe('23505');
+    it('allows a new attempt after withdrawal but only one pending application', async () => {
+      const pending = (n: number) =>
+        `INSERT INTO application (application_id, post_id, applicant_id, status)
+         VALUES ('${uuid(n)}', '${ID.posts.gieoFinanceOpen}', '${ID.users.an}', 'PENDING')`;
+      expect(await sqlState(pending(1))).toBeNull();
+      expect(await sqlState(pending(1), pending(2))).toBe('23505');
     });
 
     it('allows one active membership per user and competition', async () => {
